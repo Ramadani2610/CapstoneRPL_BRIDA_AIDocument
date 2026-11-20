@@ -25,8 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Always answer JSON for /api/* requests.
         $middleware->append(PastikanApiJson::class);
 
-        // Audit trail: every /api/* request that changes data.
+        // Audit trail: every request that changes data, API and Blade alike.
         $middleware->api(append: [CatatAudit::class]);
+        $middleware->web(append: [CatatAudit::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //
