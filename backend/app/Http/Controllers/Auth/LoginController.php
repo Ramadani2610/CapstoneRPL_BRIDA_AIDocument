@@ -65,6 +65,7 @@ class LoginController extends Controller
         return match ($user?->role) {
             User::ROLE_ADMIN => route('admin.dashboard'),
             User::ROLE_VERIFIKATOR => route('verifikator.dashboard'),
+            User::ROLE_INOVATOR => route('inovator.index'),
             default => route('login'),
         };
     }
