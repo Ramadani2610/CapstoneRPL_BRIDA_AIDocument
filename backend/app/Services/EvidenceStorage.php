@@ -2,24 +2,18 @@
 
 namespace App\Services;
 
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/**
- * Evidence file storage — one door for LOCAL and SUPABASE modes.
- *
- * The mode follows EVIDENCE_DISK in .env, so switching modes is a one-line
- * change with no other code touched. Every read/write/delete of an evidence
- * file must go through this class.
- */
 class EvidenceStorage
 {
     public const DISK_LOKAL = 'local';
 
     public const DISK_SUPABASE = 'supabase';
 
-    /** Active disk name ("local" or "supabase"). */
     public static function diskName(): string
     {
         $nama = (string) config('filesystems.evidence_disk', self::DISK_LOKAL);
@@ -29,12 +23,11 @@ class EvidenceStorage
             : self::DISK_LOKAL;
     }
 
-    public static function disk()
+    public static function disk(): Filesystem
     {
         return Storage::disk(self::diskName());
     }
 
-    /** Store an upload and return its relative path on the disk. */
     public static function simpan(UploadedFile $berkas, int $submissionId): string
     {
         return $berkas->store('evidences/'.$submissionId, self::diskName());
@@ -50,11 +43,69 @@ class EvidenceStorage
         self::disk()->delete($path);
     }
 
-    /** Stream the file to the browser inline, whichever disk is active. */
     public static function kirim(string $path, string $namaAsli, ?string $mime): StreamedResponse
     {
         return self::disk()->response($path, $namaAsli, array_filter([
             'Content-Type' => $mime ?: 'application/octet-stream',
         ]), 'inline');
+    }
+
+    /**
+     * Salinan lokal untuk pemrosesan OCR.
+     *
+     * @return array{path: string, sementara: bool}|null
+     */
+    public static function salinanLokal(string $path): ?array
+    {
+        try {
+            $disk = self::disk();
+        } catch (\Throwable $e) {
+            Log::warning('Disk bukti tidak dapat diakses', ['disk' => self::diskName(), 'pesan' => $e->getMessage()]);
+
+            return null;
+        }
+
+        if (self::diskName() === self::DISK_LOKAL) {
+            $asli = $disk->path($path);
+
+            return is_file($asli) ? ['path' => $asli, 'sementara' => false] : null;
+        }
+
+        try {
+            if (! $disk->exists($path)) {
+                return null;
+            }
+
+            $sumber = $disk->readStream($path);
+        } catch (\Throwable $e) {
+            Log::warning('Berkas bukti tidak dapat dibaca dari cloud', ['path' => $path, 'pesan' => $e->getMessage()]);
+
+            return null;
+        }
+
+        if (! is_resource($sumber)) {
+            return null;
+        }
+
+        $tmp = tempnam(sys_get_temp_dir(), 'bukti_');
+        if ($tmp === false) {
+            fclose($sumber);
+
+            return null;
+        }
+
+        $tujuan = fopen($tmp, 'wb');
+        if ($tujuan === false) {
+            fclose($sumber);
+            @unlink($tmp);
+
+            return null;
+        }
+
+        stream_copy_to_stream($sumber, $tujuan);
+        fclose($sumber);
+        fclose($tujuan);
+
+        return ['path' => $tmp, 'sementara' => true];
     }
 }

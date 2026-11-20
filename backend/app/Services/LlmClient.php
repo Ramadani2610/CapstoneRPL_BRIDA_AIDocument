@@ -3,38 +3,134 @@
 namespace App\Services;
 
 use App\Models\Indicator;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
-/**
- * LLM adapter — PLACEHOLDER.
- *
- * The real implementation (OpenAI-style /chat/completions call, retry, rubric
- * prompt) was backed up by the team before this module was agreed on. It is
- * intentionally not wired in yet: the analysis pipeline writes honest
- * placeholders instead, so no number is invented.
- *
- * To activate later: restore the client, keep aktif() gated on
- * LLM_ENABLED, and call it from JalankanAnalisisAi after the OCR stage.
- * The prompt must carry the indicator's own tier rubric — see
- * Indicator::tiers().
- */
 class LlmClient
 {
-    /** The module is off until the team agrees on prompt and rubric. */
     public function aktif(): bool
     {
-        return false;
+        return (bool) config('services.llm.enabled')
+            && filled(config('services.llm.base_url'));
     }
 
     /**
-     * @return array{usulan_bintang:int|null, keyakinan:float|null, ringkasan:string, model:string|null}
+     * Nilai kesesuaian bukti terhadap satu indikator tanpa info klaim (blind review).
+     *
+     * @return array{usulan_bintang: int|null, keyakinan: float|null, ringkasan: string, fakta?: array, model: string|null}
      */
     public function nilaiKesesuaian(Indicator $indicator, string $teksBukti): array
     {
-        return [
-            'usulan_bintang' => null,
-            'keyakinan' => null,
-            'ringkasan' => 'Modul AI belum aktif — verifikator menilai manual.',
-            'model' => 'belum-aktif',
-        ];
+        $prompt = <<<PROMPT
+        Kamu adalah asisten verifikasi dokumen inovasi daerah. Kamu HANYA membaca fakta dari teks bukti.
+
+        INDIKATOR: {$indicator->nama}
+        KRITERIA UMUM BINTANG:
+        - 3 = bukti kuat, lengkap, dan sesuai indikator
+        - 2 = bukti ada tetapi sebagian/tidak lengkap
+        - 1 = bukti lemah/minimal
+
+        TEKS BUKTI (hasil OCR, apa adanya):
+        """
+        {$teksBukti}
+        """
+
+        Jawab LANGSUNG dengan satu objek JSON, tanpa penjelasan, tanpa markdown:
+        {"usulan_bintang": 1|2|3|null, "keyakinan": 0.0-1.0, "ringkasan": "alasan singkat bahasa Indonesia", "fakta": ["fakta penting yang kamu temukan"]}
+        Kalau bukti tidak relevan/tidak terbaca, isi null dan jelaskan di ringkasan.
+        PROMPT;
+
+        $model = config('services.llm.model');
+
+        try {
+            $json = null;
+            $isi = '';
+
+            // Model reasoning kadang membungkus JSON; percobaan kedua memakai instruksi lebih ketat.
+            for ($percobaan = 1; $percobaan <= 2; $percobaan++) {
+                $pesan = $percobaan === 1
+                    ? $prompt
+                    : "Jawab ULANG. Hanya satu objek JSON valid, tanpa kalimat lain, tanpa markdown:\n".
+                      '{"usulan_bintang": 1|2|3|null, "keyakinan": 0.0-1.0, "ringkasan": "alasan singkat", "fakta": []}';
+
+                $respons = Http::withToken((string) config('services.llm.api_key'))
+                    ->timeout(120)
+                    ->acceptJson()
+                    ->post(rtrim((string) config('services.llm.base_url'), '/').'/chat/completions', [
+                        'model' => $model,
+                        'messages' => [
+                            ['role' => 'system', 'content' => 'Kamu menjawab hanya dengan JSON valid, tanpa markdown.'],
+                            ['role' => 'user', 'content' => $pesan],
+                        ],
+                        'temperature' => 0.1,
+                        'max_tokens' => 2000,
+                        'stream' => false,
+                    ]);
+
+                if (! $respons->successful()) {
+                    Log::warning('LLM tidak sukses', ['status' => $respons->status()]);
+
+                    return [
+                        'usulan_bintang' => null,
+                        'keyakinan' => null,
+                        'ringkasan' => 'LLM error: HTTP '.$respons->status(),
+                        'model' => $model,
+                    ];
+                }
+
+                $isi = (string) ($respons->json('choices.0.message.content') ?? '');
+
+                if (trim($isi) === '') {
+                    $isi = (string) ($respons->json('choices.0.message.reasoning_content') ?? '');
+                }
+
+                $json = $this->ekstrakJson($isi);
+
+                if ($json !== null) {
+                    break;
+                }
+            }
+
+            if ($json === null) {
+                return [
+                    'usulan_bintang' => null,
+                    'keyakinan' => null,
+                    'ringkasan' => 'Jawaban LLM tidak bisa dibaca.',
+                    'model' => $model,
+                    'keluaran_mentah_teks' => mb_substr($isi, 0, 500),
+                ];
+            }
+
+            return [
+                'usulan_bintang' => isset($json['usulan_bintang']) ? (int) $json['usulan_bintang'] : null,
+                'keyakinan' => isset($json['keyakinan']) ? (float) $json['keyakinan'] : null,
+                'ringkasan' => (string) ($json['ringkasan'] ?? ''),
+                'fakta' => $json['fakta'] ?? [],
+                'model' => $model,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('LLM exception', ['pesan' => $e->getMessage()]);
+
+            return [
+                'usulan_bintang' => null,
+                'keyakinan' => null,
+                'ringkasan' => 'LLM tidak dapat dihubungi: '.$e->getMessage(),
+                'model' => $model,
+            ];
+        }
+    }
+
+    private function ekstrakJson(string $teks): ?array
+    {
+        $awal = strpos($teks, '{');
+        $akhir = strrpos($teks, '}');
+
+        if ($awal === false || $akhir === false || $akhir <= $awal) {
+            return null;
+        }
+
+        $json = json_decode(substr($teks, $awal, $akhir - $awal + 1), true);
+
+        return is_array($json) ? $json : null;
     }
 }
