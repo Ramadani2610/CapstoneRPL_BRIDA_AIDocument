@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AlihkanKeLogin;
 use App\Http\Middleware\CatatAudit;
 use App\Http\Middleware\PastikanApiJson;
 use App\Http\Middleware\PastikanRole;
@@ -18,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Route middleware aliases, used as 'role:admin' and friends.
         $middleware->alias([
             'role' => PastikanRole::class,
+            'auth.web' => AlihkanKeLogin::class,
         ]);
 
         // Always answer JSON for /api/* requests.
