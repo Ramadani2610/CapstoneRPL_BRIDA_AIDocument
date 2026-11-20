@@ -223,7 +223,16 @@ class AdminController extends Controller
                 'tanggal' => $log->created_at?->translatedFormat('d M') ?? '-',
                 'aktor' => $log->user?->name ?? 'Sistem',
                 'keterangan' => $log->aksi.' '.$log->entitas.($log->entitas_id ? " #{$log->entitas_id}" : ''),
-                'status' => $log->entitas,
+                'status' => $this->labelAktivitas($log->entitas),
             ]);
+    }
+
+    private function labelAktivitas(string $entitas): string
+    {
+        return match (true) {
+            str_starts_with($entitas, 'admin/') => 'pengajuan',
+            str_starts_with($entitas, 'api/'), 'audit' => 'analisis-ai',
+            default => 'pengajuan',
+        };
     }
 }
