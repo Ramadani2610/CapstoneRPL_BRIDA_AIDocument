@@ -20,8 +20,18 @@ class User extends Authenticatable
      */
     protected $fillable = [
         'name',
+        'username',
         'email',
         'password',
+        'role',
+        'instansi',
+        'aktif',
+
+        // Informasi pribadi
+        'phone',
+        'jabatan',
+        'nip',
+        'profile_photo_path',
     ];
 
     /**
@@ -44,6 +54,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'aktif' => 'boolean',
         ];
     }
 }
