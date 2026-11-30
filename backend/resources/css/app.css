@@ -6,6 +6,48 @@
 @source '../**/*.js';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+  --color-brand-50: #fbf3f3;
+  --color-brand-100: #f6e6e6;
+  --color-brand-200: #e8c3c3;
+  --color-brand-300: #d99a9a;
+  --color-brand-400: #b85c5c;
+  --color-brand-500: #8f2323;
+  --color-brand-600: #7a1c1c;
+  --color-brand-700: #611114;
+  --color-brand-800: #4d0e10;
+  --color-brand-900: #3a0a0c;
+
+  --color-maroon: #7A161A;
+  --color-maroon-hover: #611114;
+
+  --color-ink: #2b2b2b;
+  --color-muted: #6e6e6e;
+  --color-line: #eae5e5;
+  --color-canvas: #f6f4f4;
+
+  --color-status-draft: #efebeb;
+  --color-status-draft-ink: #6b6b6b;
+  --color-status-proses: #fff3cd;
+  --color-status-proses-ink: #b8860b;
+  --color-status-revisi: #f8d7da;
+  --color-status-revisi-ink: #842029;
+  --color-status-selesai: #d1e7dd;
+  --color-status-selesai-ink: #0f5132;
+  --color-status-track: #efeaea;
+  --color-status-fill: #0f5132;
+
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
 }

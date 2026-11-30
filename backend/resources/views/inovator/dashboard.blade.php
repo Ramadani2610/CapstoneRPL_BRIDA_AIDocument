@@ -1,181 +1,234 @@
-<?php
-// dashboard.php
+@extends('layouts.app')
 
-// Simulasi data dari database (Nantinya diganti dengan query ke database)
-$nama_inovator = "Ramadani";
+@section('title', 'Dashboard Inovator — SIGAP Inovasi')
 
-$status_badge = [
-    'draft' => ['label' => 'Draft', 'class' => 'bg-gray-100 text-gray-800'],
-    'proses' => ['label' => 'Dalam Proses Verifikasi', 'class' => 'bg-blue-100 text-blue-800'],
-    'revisi' => ['label' => 'Perlu Perbaikan', 'class' => 'bg-red-100 text-red-800'],
-    'selesai' => ['label' => 'Disetujui', 'class' => 'bg-green-100 text-green-800']
-];
+@php
+    $nama_inovator = auth()->user()->name ?? 'Andi Pratama';
+    $first_name = explode(' ', trim($nama_inovator))[0] ?? 'Andi';
 
-$pengajuan = [
-    ['id' => 'INV-2026-014', 'title' => 'Lorong Wisata Digital Makassar', 'category' => 'Pelayanan Publik', 'date' => '25 Sep 2026', 'status' => 'draft', 'done' => 1, 'total' => 3],
-    ['id' => 'INV-2026-011', 'title' => 'Makassar Sehat Mobile (MaSeMo)', 'category' => 'Pelayanan Publik', 'date' => '18 Sep 2026', 'status' => 'revisi', 'done' => 4, 'total' => 4],
-    ['id' => 'INV-2026-009', 'title' => 'Dashboard Command Center Penanganan Banjir', 'category' => 'Tata Kelola Pemerintahan', 'date' => '20 Sep 2026', 'status' => 'proses', 'done' => 5, 'total' => 5],
-    ['id' => 'INV-2026-012', 'title' => 'Si-Lapor Sampah Lorong', 'category' => 'Pelayanan Publik', 'date' => '22 Sep 2026', 'status' => 'proses', 'done' => 3, 'total' => 3],
-    ['id' => 'INV-2026-006', 'title' => 'E-Retribusi Pasar Terpadu', 'category' => 'Tata Kelola Pemerintahan', 'date' => '14 Jul 2026', 'status' => 'selesai', 'done' => 4, 'total' => 4],
-    ['id' => 'INV-2026-002', 'title' => 'Pelayanan KTP Keliling Terjadwal', 'category' => 'Pelayanan Publik', 'date' => '02 Jun 2026', 'status' => 'selesai', 'done' => 3, 'total' => 3],
-];
+    $status_badge = [
+        'draft' => ['label' => 'Draft', 'class' => 'bg-status-draft text-status-draft-ink'],
+        'proses' => ['label' => 'Dalam Proses Verifikasi', 'class' => 'bg-status-proses text-status-proses-ink'],
+        'revisi' => ['label' => 'Perlu Perbaikan', 'class' => 'bg-status-revisi text-status-revisi-ink'],
+        'selesai' => ['label' => 'Disetujui', 'class' => 'bg-status-selesai text-status-selesai-ink'],
+    ];
 
-// Menghitung statistik
-$counts = ['draft' => 0, 'proses' => 0, 'revisi' => 0, 'selesai' => 0];
-foreach ($pengajuan as $item) {
-    $counts[$item['status']]++;
-}
-?>
+    $pengajuan = [
+        ['id' => 'INV-2026-014', 'title' => 'Lorong Wisata Digital Makassar', 'category' => 'Pelayanan Publik', 'date' => '25 Sep 2026', 'status' => 'draft', 'done' => 1, 'total' => 3],
+        ['id' => 'INV-2026-011', 'title' => 'Makassar Sehat Mobile (MaSeMo)', 'category' => 'Pelayanan Publik', 'date' => '18 Sep 2026', 'status' => 'revisi', 'done' => 4, 'total' => 4],
+        ['id' => 'INV-2026-009', 'title' => 'Dashboard Command Center Penanganan Banjir', 'category' => 'Tata Kelola Pemerintahan', 'date' => '20 Sep 2026', 'status' => 'proses', 'done' => 5, 'total' => 5],
+        ['id' => 'INV-2026-012', 'title' => 'Si-Lapor Sampah Lorong', 'category' => 'Pelayanan Publik', 'date' => '22 Sep 2026', 'status' => 'proses', 'done' => 3, 'total' => 3],
+        ['id' => 'INV-2026-006', 'title' => 'E-Retribusi Pasar Terpadu', 'category' => 'Tata Kelola Pemerintahan', 'date' => '14 Jul 2026', 'status' => 'selesai', 'done' => 4, 'total' => 4],
+        ['id' => 'INV-2026-002', 'title' => 'Pelayanan KTP Keliling Terjadwal', 'category' => 'Pelayanan Publik', 'date' => '02 Jun 2026', 'status' => 'selesai', 'done' => 3, 'total' => 3],
+    ];
 
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard Inovator</title>
-    <!-- Pastikan Anda memuat Tailwind CSS di sini, misalnya via CDN untuk contoh ini -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        /* Konfigurasi warna kustom Tailwind jika diperlukan */
-        script {
-            tailwind.config = {
-                theme: {
-                    extend: {
-                        colors: {
-                            brand: { 50: '#fdf8f6', 600: '#7a161a', 900: '#3e080b' },
-                            status: { 
-                                revisi: { DEFAULT: '#fee2e2', ink: '#991b1b' } 
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    </style>
-</head>
-<body class="bg-gray-50 text-gray-900 p-6 lg:p-8">
+    $counts = ['draft' => 0, 'proses' => 0, 'revisi' => 0, 'selesai' => 0];
+    foreach ($pengajuan as $item) {
+        $counts[$item['status']]++;
+    }
+@endphp
 
-<div class="space-y-6 max-w-7xl mx-auto">
-    <!-- Page Header -->
-    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+@section('content')
+<div class="space-y-6">
+    {{-- Page Header --}}
+    <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-            <p class="text-sm text-gray-500 mb-1">Dashboard</p>
-            <h1 class="text-2xl font-bold text-gray-900">Selamat datang, <?= htmlspecialchars($nama_inovator) ?></h1>
-            <p class="text-sm text-gray-500 mt-1">Pantau progres pengajuan inovasi Anda dan lengkapi dokumen yang diminta verifikator.</p>
+            <div class="flex items-center gap-1.5 text-xs text-ink">
+                <svg class="size-3.5 text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z" />
+                </svg>
+                <svg class="size-3.5 text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5l7 7-7 7" />
+                </svg>
+                <span>Dashboard</span>
+            </div>
+            <h1 class="mt-2 text-2xl font-bold text-ink">Selamat datang, {{ $first_name }}</h1>
+            <p class="mt-1 text-sm text-muted">Pantau progres pengajuan inovasi Anda dan lengkapi dokumen yang diminta verifikator.</p>
         </div>
-        <a href="pengajuan-baru.php" class="inline-flex items-center justify-center gap-2 rounded-lg bg-[#7a161a] px-4 py-2 text-sm font-medium text-white hover:bg-[#5a1013] transition-colors">
-            <!-- Icon Plus -->
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+
+        <a
+            href="{{ route('inovator.pengajuan.baru') }}"
+            class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white transition hover:bg-brand-700"
+        >
+            <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
             Buat Pengajuan Inovasi Baru
         </a>
     </div>
 
-    <!-- Alert Revisi -->
-    <?php if ($counts['revisi'] > 0): ?>
-    <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-4">
-        <div class="flex items-start gap-4">
-            <svg class="mt-0.5 w-5 h-5 shrink-0 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-            <div>
-                <p class="text-sm font-semibold text-red-800"><?= $counts['revisi'] ?> pengajuan perlu perbaikan</p>
-                <p class="mt-1 text-sm text-red-700">Silakan periksa daftar pengajuan di bawah untuk detail perbaikan.</p>
+    {{-- Pemberitahuan perbaikan dokumen --}}
+    @if ($counts['revisi'] > 0)
+        <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-status-revisi-ink/15 bg-status-revisi/50 px-4 py-4">
+            <div class="flex items-start gap-4">
+                <svg class="mt-0.5 size-5 shrink-0 text-status-revisi-ink" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9" stroke-width="1.8" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4m0 4h.01" />
+                </svg>
+                <div>
+                    <p class="text-sm font-semibold text-status-revisi-ink">{{ $counts['revisi'] }} pengajuan perlu perbaikan</p>
+                    <p class="mt-1 text-sm text-brand-900/70">
+                        Verifikator meminta revisi dokumen pada “Makassar Sehat Mobile (MaSeMo)”. Batas perbaikan 3 Okt 2026.
+                    </p>
+                </div>
             </div>
-        </div>
-        <button class="inline-flex h-8 items-center gap-2 rounded-md bg-red-100 px-3 py-1 text-sm font-medium text-red-800 hover:bg-red-200">
-            Perbaiki sekarang <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
-        </button>
-    </div>
-    <?php endif; ?>
 
-    <!-- Statistik -->
-    <div class="grid grid-cols-1 md:grid-cols-4 bg-white rounded-xl border border-gray-200 divide-y md:divide-y-0 md:divide-x divide-gray-200">
-        <div class="p-5">
-            <p class="text-xs font-medium text-gray-500">Draft</p>
-            <p class="mt-2 text-3xl font-bold text-gray-900"><?= $counts['draft'] ?></p>
-            <p class="mt-3 text-xs text-gray-500">Belum dikirim</p>
+            <a
+                href="{{ route('inovator.riwayat') }}"
+                class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-medium text-white transition hover:bg-brand-700"
+            >
+                Perbaiki sekarang
+                <svg class="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14m-6-6l6 6-6 6" />
+                </svg>
+            </a>
         </div>
-        <div class="p-5">
-            <p class="text-xs font-medium text-gray-500">Dalam Proses Verifikasi</p>
-            <p class="mt-2 text-3xl font-bold text-gray-900"><?= $counts['proses'] ?></p>
-            <p class="mt-3 text-xs text-gray-500">Sedang ditinjau</p>
+    @endif
+
+    {{-- Ringkasan status pengajuan --}}
+    <div class="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-white shadow-[0px_6px_20px_-8px_rgba(60,20,20,0.08)] md:flex-row md:divide-x md:divide-y-0">
+        <div class="flex-1 px-5 py-5">
+            <p class="text-xs font-medium text-muted">Draft</p>
+            <p class="mt-2 text-[30px] font-bold leading-none text-ink">{{ $counts['draft'] }}</p>
+            <p class="mt-3 text-xs text-muted">Belum dikirim</p>
         </div>
-        <div class="p-5">
-            <p class="text-xs font-medium text-gray-500">Perlu Perbaikan</p>
-            <p class="mt-2 text-3xl font-bold text-red-600"><?= $counts['revisi'] ?></p>
-            <p class="mt-3 text-xs text-gray-500">Butuh tindakan Anda</p>
+        <div class="flex-1 px-5 py-5">
+            <p class="text-xs font-medium text-muted">Dalam Proses Verifikasi</p>
+            <p class="mt-2 text-[30px] font-bold leading-none text-ink">{{ $counts['proses'] }}</p>
+            <p class="mt-3 text-xs text-muted">Sedang ditinjau</p>
         </div>
-        <div class="p-5">
-            <p class="text-xs font-medium text-gray-500">Disetujui</p>
-            <p class="mt-2 text-3xl font-bold text-gray-900"><?= $counts['selesai'] ?></p>
-            <p class="mt-3 text-xs text-gray-500">Tahun 2026</p>
+        <div class="flex-1 px-5 py-5">
+            <p class="text-xs font-medium text-muted">Perlu Perbaikan</p>
+            <p class="mt-2 text-[30px] font-bold leading-none text-status-revisi-ink">{{ $counts['revisi'] }}</p>
+            <p class="mt-3 text-xs text-muted">Butuh tindakan Anda</p>
+        </div>
+        <div class="flex-1 px-5 py-5">
+            <p class="text-xs font-medium text-muted">Disetujui</p>
+            <p class="mt-2 text-[30px] font-bold leading-none text-ink">{{ $counts['selesai'] }}</p>
+            <p class="mt-3 text-xs text-muted">Tahun 2026</p>
         </div>
     </div>
 
-    <!-- Tabel Pengajuan -->
-    <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 px-5 py-4">
-            <h2 class="text-base font-semibold text-gray-900">Daftar Pengajuan</h2>
+    {{-- Daftar pengajuan --}}
+    <div class="overflow-hidden rounded-xl border border-line bg-white shadow-[0px_6px_20px_-8px_rgba(60,20,20,0.08)]">
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-line px-5 py-4">
+            <h2 class="text-base font-semibold text-ink">Daftar Pengajuan</h2>
             <div class="relative w-full max-w-xs">
-                <svg class="pointer-events-none absolute left-3 top-1/2 w-4 h-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-                <input type="search" placeholder="Cari judul atau ID..." class="h-10 w-full rounded-lg border border-gray-300 bg-white pl-9 pr-3 text-sm focus:border-[#7a161a] focus:ring-1 focus:ring-[#7a161a] outline-none">
+                <svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <circle cx="11" cy="11" r="7" stroke-width="1.8" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M21 21l-4.35-4.35" />
+                </svg>
+                <input
+                    id="searchPengajuan"
+                    type="search"
+                    oninput="filterPengajuan()"
+                    placeholder="Cari judul atau ID pengajuan"
+                    class="h-10 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-sm text-ink placeholder:text-[#9ca3af] focus:border-brand-400 focus:outline-none"
+                >
             </div>
         </div>
+
         <div class="overflow-x-auto">
             <table class="w-full min-w-[900px] text-left">
-                <thead class="bg-gray-50 text-xs font-semibold text-gray-500">
+                <thead class="bg-canvas/60 text-xs font-semibold text-muted">
                     <tr>
-                        <th class="px-4 py-3">Judul Inovasi</th>
-                        <th class="px-4 py-3">Tanggal</th>
-                        <th class="px-4 py-3">Status</th>
-                        <th class="px-4 py-3">Kelengkapan Dokumen</th>
-                        <th class="px-4 py-3 text-right">Aksi</th>
+                        <th class="px-4 py-3 font-semibold">Judul Inovasi</th>
+                        <th class="px-4 py-3 font-semibold">Tanggal</th>
+                        <th class="px-4 py-3 font-semibold">Status</th>
+                        <th class="px-4 py-3 font-semibold">Kelengkapan Dokumen</th>
+                        <th class="px-4 py-3 text-right font-semibold">Aksi</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200">
-                    <?php foreach ($pengajuan as $item): 
-                        $badge = $status_badge[$item['status']];
-                        $percent = $item['total'] > 0 ? round(($item['done'] / $item['total']) * 100) : 0;
-                        $complete = $item['total'] > 0 && $item['done'] >= $item['total'];
-                        $progressColor = $complete ? 'bg-green-500' : 'bg-[#7a161a]';
-                    ?>
-                    <tr class="hover:bg-gray-50">
-                        <td class="px-4 py-4">
-                            <p class="text-sm font-medium text-gray-900"><?= htmlspecialchars($item['title']) ?></p>
-                            <p class="mt-1 text-xs text-gray-500"><?= htmlspecialchars($item['id']) ?> · <?= htmlspecialchars($item['category']) ?></p>
-                        </td>
-                        <td class="px-4 py-4 text-sm text-gray-900"><?= htmlspecialchars($item['date']) ?></td>
-                        <td class="px-4 py-4">
-                            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium <?= $badge['class'] ?>">
-                                <?= $badge['label'] ?>
-                            </span>
-                        </td>
-                        <td class="px-4 py-4">
-                            <div class="flex items-center gap-3">
-                                <div class="h-1.5 w-24 rounded-full bg-gray-200 overflow-hidden">
-                                    <div class="h-full <?= $progressColor ?>" style="width: <?= $percent ?>%"></div>
+                <tbody id="pengajuanTableBody" class="divide-y divide-line">
+                    @foreach ($pengajuan as $item)
+                        @php
+                            $badge = $status_badge[$item['status']];
+                            $percent = $item['total'] > 0 ? round(($item['done'] / $item['total']) * 100) : 0;
+                            $complete = $item['total'] > 0 && $item['done'] >= $item['total'];
+                            $progressColor = $complete ? 'bg-status-fill' : 'bg-brand-600';
+                            $searchText = strtolower($item['title'] . ' ' . $item['id'] . ' ' . $item['category']);
+                        @endphp
+                        <tr class="pengajuan-row hover:bg-brand-50/40" data-search="{{ $searchText }}">
+                            <td class="px-4 py-4">
+                                <p class="text-sm font-medium text-ink">{{ $item['title'] }}</p>
+                                <p class="mt-1 text-xs text-muted">
+                                    {{ $item['id'] }} · {{ $item['category'] }}
+                                </p>
+                            </td>
+                            <td class="px-4 py-4 text-sm text-ink">{{ $item['date'] }}</td>
+                            <td class="px-4 py-4">
+                                <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium {{ $badge['class'] }}">
+                                    {{ $badge['label'] }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-4">
+                                <div class="flex items-center gap-3">
+                                    <div class="h-1.5 w-24 overflow-hidden rounded-full bg-status-track">
+                                        <div
+                                            class="progress-bar-fill h-1.5 rounded-full {{ $progressColor }}"
+                                            data-width="{{ $percent }}"
+                                        ></div>
+                                    </div>
+                                    <span class="text-xs text-muted">
+                                        {{ $item['done'] }}/{{ $item['total'] }}
+                                    </span>
                                 </div>
-                                <span class="text-xs text-gray-500"><?= $item['done'] ?>/<?= $item['total'] ?></span>
-                            </div>
-                        </td>
-                        <td class="px-4 py-4">
-                            <div class="flex items-center justify-end gap-1 text-gray-400">
-                                <button class="p-2 hover:text-gray-900 hover:bg-gray-100 rounded-lg" title="Lihat detail">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
-                                </button>
-                                <button class="p-2 hover:text-gray-900 hover:bg-gray-100 rounded-lg" title="Edit">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
-                                </button>
-                                <a href="riwayat.php?id=<?= $item['id'] ?>" class="p-2 hover:text-gray-900 hover:bg-gray-100 rounded-lg" title="Riwayat">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                                </a>
-                            </div>
-                        </td>
-                    </tr>
-                    <?php endforeach; ?>
+                            </td>
+                            <td class="px-4 py-4">
+                                <div class="flex items-center justify-end gap-1">
+                                    <button type="button" title="Lihat detail" class="flex size-9 items-center justify-center rounded-lg text-muted transition hover:bg-canvas hover:text-ink">
+                                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                        </svg>
+                                    </button>
+
+                                    <a href="{{ route('inovator.pengajuan.baru') }}" title="Ubah pengajuan" class="flex size-9 items-center justify-center rounded-lg text-muted transition hover:bg-canvas hover:text-ink">
+                                        <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                        </svg>
+                                    </a>
+
+                                    @if ($item['status'] === 'draft')
+                                        <button type="button" title="Hapus draft" class="flex size-9 items-center justify-center rounded-lg text-muted transition hover:bg-canvas hover:text-status-revisi-ink">
+                                            <svg class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                            </svg>
+                                        </button>
+                                    @else
+                                        <a href="{{ route('inovator.riwayat') }}" title="Lihat riwayat" class="flex size-9 items-center justify-center rounded-lg text-muted transition hover:bg-canvas hover:text-ink">
+                                            <svg viewBox="0 0 16 16" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                <path d="M2 8C2 11.3137 4.68629 14 8 14C11.3137 14 14 11.3137 14 8C14 4.68629 11.3137 2 8 2C6.32263 2.00631 4.71265 2.66082 3.50667 3.82667L2 5.33333" />
+                                                <path d="M2 2V5.33H5.33" />
+                                                <path d="M8 4.67V8.00571L10.67 9.34" />
+                                            </svg>
+                                        </a>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
+                    @endforeach
                 </tbody>
             </table>
         </div>
     </div>
 </div>
 
-</body>
-</html>
+<script>
+    function filterPengajuan() {
+        const input = document.getElementById('searchPengajuan');
+        const query = (input ? input.value : '').trim().toLowerCase();
+        document.querySelectorAll('.pengajuan-row').forEach(function (row) {
+            const hay = row.getAttribute('data-search') || '';
+            row.style.display = hay.includes(query) ? '' : 'none';
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.progress-bar-fill').forEach(function (bar) {
+            const w = bar.getAttribute('data-width') || '0';
+            bar.style.width = w + '%';
+        });
+    });
+</script>
+@endsection
