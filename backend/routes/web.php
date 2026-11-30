@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\VerifikatorController;
 
 Route::get('/', function () {
     return view('welcome');
@@ -16,3 +17,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::delete('/pengguna/{id}', [App\Http\Controllers\AdminController::class, 'deletePengguna'])->name('pengguna.delete');
     Route::post('/pengguna/{id}/toggle-status', [App\Http\Controllers\AdminController::class, 'togglePenggunaStatus'])->name('pengguna.toggle-status');
 });
+Route::get('/verifikator/dashboard', [VerifikatorController::class, 'dashboard'])
+    ->name('verifikator.dashboard');
+
+Route::get('/verifikator/antrian-review', [VerifikatorController::class, 'antrianReview'])
+    ->name('verifikator.antrian-review');
+
+Route::get('/verifikator/riwayat-audit', [VerifikatorController::class, 'riwayatAudit'])
+    ->name('verifikator.riwayat-audit');
+
+Route::get('/verifikator/review/{id}', function ($id) {
+    return view('verifikator.review-detail');
+})->name('verifikator.review');
