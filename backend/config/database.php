@@ -21,6 +21,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Database Profile
+    |--------------------------------------------------------------------------
+    |
+    | 'auto'  - use local PostgreSQL when the server answers, else the cloud one
+    | 'local' - local only, fail loudly when it is down
+    | 'cloud' - cloud only, never probe the local server
+    |
+    */
+
+    'profile' => env('DB_PROFILE', 'auto'),
+
+    // Seconds allowed for the local availability probe before falling back.
+    'fallback_probe_timeout' => env('DB_PROBE_TIMEOUT', 1.0),
+
+    /*
+    |--------------------------------------------------------------------------
     | Database Connections
     |--------------------------------------------------------------------------
     |
@@ -97,6 +113,38 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+        ],
+
+        // Local PostgreSQL, tried first when DB_PROFILE is auto or local.
+        'pgsql_local' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_LOCAL_HOST', '127.0.0.1'),
+            'port' => env('DB_LOCAL_PORT', '5432'),
+            'database' => env('DB_LOCAL_DATABASE', 'sigap'),
+            'username' => env('DB_LOCAL_USERNAME', 'postgres'),
+            'password' => env('DB_LOCAL_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => 'prefer',
+            'connect_timeout' => env('DB_PROBE_TIMEOUT', 1),
+        ],
+
+        // Supabase; the fallback whenever the local server does not answer.
+        'pgsql_cloud' => [
+            'driver' => 'pgsql',
+            'url' => env('DB_URL'),
+            'host' => env('DB_HOST', '127.0.0.1'),
+            'port' => env('DB_PORT', '5432'),
+            'database' => env('DB_DATABASE', 'laravel'),
+            'username' => env('DB_USERNAME', 'root'),
+            'password' => env('DB_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'require'),
         ],
 
         'sqlsrv' => [

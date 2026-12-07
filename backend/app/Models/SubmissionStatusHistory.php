@@ -7,13 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 class SubmissionStatusHistory extends Model
 {
     protected $fillable = [
-        'submission_id', 'status_lama', 'status_baru', 'oleh_user_id', 'catatan', 'dibuat_pada',
+        'submission_id', 'status_lama', 'status_baru', 'oleh_user_id', 'catatan',
     ];
-
-    protected function casts(): array
-    {
-        return ['dibuat_pada' => 'datetime'];
-    }
 
     public function submission()
     {

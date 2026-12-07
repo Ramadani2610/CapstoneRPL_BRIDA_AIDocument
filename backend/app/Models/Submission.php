@@ -69,6 +69,16 @@ class Submission extends Model
         return $this->hasMany(SubmissionStatusHistory::class);
     }
 
+    public function getKodeAttribute(): string
+    {
+        return self::formatKode($this->id, $this->tahun);
+    }
+
+    public static function formatKode(int $id, int $tahun): string
+    {
+        return 'INV-'.$tahun.'-'.str_pad((string) $id, 3, '0', STR_PAD_LEFT);
+    }
+
     public function bolehDiubah(): bool
     {
         return in_array($this->status, [self::STATUS_DRAFT, self::STATUS_DIREVISI], true);

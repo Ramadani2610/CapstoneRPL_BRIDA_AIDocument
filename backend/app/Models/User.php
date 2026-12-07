@@ -19,27 +19,25 @@ class User extends Authenticatable
 
     public const ROLE_ADMIN = 'admin';
 
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var list<string>
-     */
     protected $fillable = [
-        'name', 'email', 'password', 'role', 'instansi', 'aktif', 'login_terakhir',
+        'name',
+        'username',
+        'email',
+        'password',
+        'role',
+        'instansi',
+        'aktif',
+        'login_terakhir',
+
+        // Informasi pribadi
+        'phone',
+        'jabatan',
+        'nip',
+        'profile_photo_path',
     ];
 
-    /**
-     * The attributes that should be hidden for serialization.
-     *
-     * @var list<string>
-     */
     protected $hidden = ['password', 'remember_token'];
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -55,7 +53,7 @@ class User extends Authenticatable
         return $this->hasMany(Submission::class);
     }
 
-    public function keputusan()
+    public function decisions()
     {
         return $this->hasMany(VerificatorDecision::class, 'diputuskan_oleh');
     }

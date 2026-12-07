@@ -5,13 +5,6 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Master data: indicators, tiers and predicate thresholds.
- *
- * Source of truth for the whole system. Without these rows every form is
- * empty and no submission can be scored. Values mirror the Kemendagri IID
- * instrument (indicator kode 21..44) as loaded in the production database.
- */
 class MasterSeeder extends Seeder
 {
     public function run(): void
@@ -71,7 +64,6 @@ class MasterSeeder extends Seeder
         }
     }
 
-    /** @return array<int, array<string, mixed>> */
     private function indikator(): array
     {
         return [
@@ -98,7 +90,6 @@ class MasterSeeder extends Seeder
         ];
     }
 
-    /** @return array<int, array<string, mixed>> */
     private function tingkat(): array
     {
         return [
@@ -160,7 +151,6 @@ class MasterSeeder extends Seeder
         ];
     }
 
-    /** @return array<int, array{tahun:int, nama_predikat:string, skor_min:float, skor_max:float}> */
     private function predikat(): array
     {
         return [

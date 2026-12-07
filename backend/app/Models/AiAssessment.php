@@ -10,7 +10,7 @@ class AiAssessment extends Model
 
     protected $fillable = [
         'submission_id', 'indicator_id', 'mesin', 'model', 'versi_prompt',
-        'usulan_bintang', 'keyakinan', 'ringkasan', 'keluaran_mentah', 'dibuat_pada',
+        'usulan_bintang', 'keyakinan', 'ringkasan', 'keluaran_mentah',
     ];
 
     protected function casts(): array
@@ -19,7 +19,6 @@ class AiAssessment extends Model
             'usulan_bintang' => 'integer',
             'keyakinan' => 'decimal:3',
             'keluaran_mentah' => 'array',
-            'dibuat_pada' => 'datetime',
         ];
     }
 

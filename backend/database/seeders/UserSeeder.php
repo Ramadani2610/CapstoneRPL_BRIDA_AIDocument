@@ -6,13 +6,6 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
-/**
- * Accounts for local development and Postman testing.
- *
- * Passwords come from SEED_PASSWORD in .env so nothing sensitive is committed.
- * Never run this against a shared database: it creates accounts with a
- * predictable password.
- */
 class UserSeeder extends Seeder
 {
     public function run(): void
