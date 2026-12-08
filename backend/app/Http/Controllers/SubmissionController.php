@@ -12,14 +12,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Innovation submissions (innovator side).
- *
- * Rules that hold in every method:
- *  - An innovator may only touch their own submissions.
- *  - Edit/delete only while the status is draft or direvisi.
- *  - Once submitted, the submission is locked for the innovator.
- */
 class SubmissionController extends Controller
 {
     private function milikSendiri(Request $request, Submission $submission): void
@@ -36,15 +28,6 @@ class SubmissionController extends Controller
         );
     }
 
-    /** Display code: INV-2026-014 */
-    private function kode(Submission $submission): string
-    {
-        return 'INV-'.$submission->tahun.'-'.str_pad((string) $submission->id, 3, '0', STR_PAD_LEFT);
-    }
-
-    /**
-     * GET /api/dashboard/inovator — role: inovator
-     */
     public function dashboard(Request $request): JsonResponse
     {
         $q = Submission::where('user_id', $request->user()->id);
@@ -58,9 +41,6 @@ class SubmissionController extends Controller
         ]);
     }
 
-    /**
-     * GET /api/submissions — role: inovator
-     */
     public function index(Request $request): JsonResponse
     {
         $query = Submission::where('user_id', $request->user()->id)
@@ -72,7 +52,7 @@ class SubmissionController extends Controller
 
         $data = $query->paginate(10)->through(fn (Submission $s) => [
             'id' => $s->id,
-            'kode' => $this->kode($s),
+            'kode' => $s->kode,
             'judul' => $s->judul,
             'kategori' => $s->kategori,
             'tahun' => $s->tahun,
@@ -84,9 +64,6 @@ class SubmissionController extends Controller
         return response()->json($data);
     }
 
-    /**
-     * POST /api/submissions — role: inovator
-     */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -108,15 +85,12 @@ class SubmissionController extends Controller
 
         return response()->json([
             'id' => $submission->id,
-            'kode' => $this->kode($submission),
+            'kode' => $submission->kode,
             'judul' => $submission->judul,
             'status' => $submission->status,
         ], 201);
     }
 
-    /**
-     * GET /api/submissions/{submission} — role: inovator
-     */
     public function show(Request $request, Submission $submission): JsonResponse
     {
         $this->milikSendiri($request, $submission);
@@ -130,7 +104,7 @@ class SubmissionController extends Controller
 
         return response()->json([
             'id' => $submission->id,
-            'kode' => $this->kode($submission),
+            'kode' => $submission->kode,
             'judul' => $submission->judul,
             'deskripsi' => $submission->deskripsi,
             'opd' => $submission->opd,
@@ -168,9 +142,6 @@ class SubmissionController extends Controller
         ]);
     }
 
-    /**
-     * PUT /api/submissions/{submission} — role: inovator
-     */
     public function update(Request $request, Submission $submission): JsonResponse
     {
         $this->milikSendiri($request, $submission);
@@ -188,9 +159,6 @@ class SubmissionController extends Controller
         return response()->json(['id' => $submission->id, 'status' => $submission->status]);
     }
 
-    /**
-     * DELETE /api/submissions/{submission} — role: inovator
-     */
     public function destroy(Request $request, Submission $submission): JsonResponse
     {
         $this->milikSendiri($request, $submission);
@@ -211,9 +179,6 @@ class SubmissionController extends Controller
         return response()->json(null, 204);
     }
 
-    /**
-     * GET /api/submissions/{submission}/parameters — role: inovator
-     */
     public function parameters(Request $request, Submission $submission): JsonResponse
     {
         $this->milikSendiri($request, $submission);
@@ -254,9 +219,6 @@ class SubmissionController extends Controller
         return response()->json(['tahun' => $tahun, 'data' => $data]);
     }
 
-    /**
-     * PUT /api/submissions/{submission}/parameters/{indicator} — role: inovator
-     */
     public function simpanParameter(Request $request, Submission $submission, int $indicator): JsonResponse
     {
         $this->milikSendiri($request, $submission);
@@ -288,9 +250,6 @@ class SubmissionController extends Controller
         ]);
     }
 
-    /**
-     * POST /api/submissions/{submission}/submit — role: inovator
-     */
     public function submit(Request $request, Submission $submission): JsonResponse
     {
         $this->milikSendiri($request, $submission);
@@ -342,9 +301,6 @@ class SubmissionController extends Controller
         return response()->json(['id' => $submission->id, 'status' => $submission->status]);
     }
 
-    /**
-     * GET /api/submissions/{submission}/riwayat — role: inovator
-     */
     public function riwayat(Request $request, Submission $submission): JsonResponse
     {
         $this->milikSendiri($request, $submission);

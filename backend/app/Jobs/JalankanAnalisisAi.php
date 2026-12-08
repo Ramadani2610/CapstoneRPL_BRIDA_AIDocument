@@ -31,44 +31,85 @@ class JalankanAnalisisAi implements ShouldQueue
 
     public function handle(PhysicalGateService $gate, OcrService $ocr, LlmClient $llm): void
     {
-        $submission = Submission::with(['parameters.indicator', 'evidences.indicator'])
-            ->findOrFail($this->submissionId);
+        try {
+            $submission = Submission::with(['parameters.indicator', 'evidences.indicator'])
+                ->findOrFail($this->submissionId);
 
-        $temuan = array_merge(
-            $gate->periksaFormat($submission),
-            $gate->periksaKelengkapan($submission),
+            $this->catatProgres('Gate Fisik', 'Memeriksa format & kelengkapan berkas...', 5);
+
+            $temuan = array_merge(
+                $gate->periksaFormat($submission),
+                $gate->periksaKelengkapan($submission),
+            );
+
+            $teksPerIndikator = $this->jalankanOcr($submission, $ocr);
+
+            $totalParams = max(1, $submission->parameters->count());
+            $this->catatProgres('Analisis LLM', "Menyiapkan penilaian {$totalParams} indikator...", 45);
+
+            DB::transaction(function () use ($submission, $temuan, $teksPerIndikator, $llm, $totalParams) {
+                AiAssessment::where('submission_id', $submission->id)->update(['submission_id' => null]);
+
+                $indikatorPertama = $submission->parameters->first()?->indicator_id;
+                if ($indikatorPertama === null) {
+                    throw new \RuntimeException(
+                        "Pengajuan #{$submission->id} tidak punya parameter indikator, tidak ada yang dianalisis."
+                    );
+                }
+
+                AiAssessment::create([
+                    'submission_id' => $submission->id,
+                    'indicator_id' => $indikatorPertama,
+                    'mesin' => 'rules',
+                    'model' => 'physical-gate',
+                    'versi_prompt' => 'gate-v1',
+                    'usulan_bintang' => null,
+                    'keyakinan' => null,
+                    'ringkasan' => $temuan === []
+                        ? 'Gate fisik lolos: format & kelengkapan dasar terpenuhi.'
+                        : count($temuan).' temuan gate fisik: '.collect($temuan)->pluck('pesan')->take(5)->implode(' · '),
+                    'keluaran_mentah' => ['temuan' => $temuan],
+                ]);
+
+                foreach ($submission->parameters->values() as $idx => $param) {
+                    if ($idx > 0 && ! app()->runningUnitTests()) {
+                        usleep(800_000);
+                    }
+
+                    $kode = $param->indicator?->kode ?? '?';
+                    $nama = $param->indicator?->nama ?? 'Indikator';
+                    $persen = 45 + (int) round((($idx + 1) / $totalParams) * 50);
+                    $this->catatProgres('Analisis LLM', 'Menilai indikator '.($idx + 1)."/{$totalParams}: #{$kode} {$nama}", $persen);
+
+                    $this->nilaiIndikator($llm, $submission->id, $param, $teksPerIndikator);
+                }
+            });
+        } finally {
+            // Page web mem-polling flag ini; padamkan meski job gagal.
+            \Illuminate\Support\Facades\Cache::forget('analisis_ai:'.$this->submissionId);
+            $this->progressCache()->forget('analisis_ai_progress:'.$this->submissionId);
+        }
+    }
+
+    private function progressCache(): \Illuminate\Contracts\Cache\Repository
+    {
+        return \Illuminate\Support\Facades\Cache::store(
+            config('cache.stores.file') ? 'file' : config('cache.default')
         );
+    }
 
-        $teksPerIndikator = $this->jalankanOcr($submission, $ocr);
-
-        DB::transaction(function () use ($submission, $temuan, $teksPerIndikator, $llm) {
-            AiAssessment::where('submission_id', $submission->id)->update(['submission_id' => null]);
-
-            $indikatorPertama = $submission->parameters->first()?->indicator_id;
-            if ($indikatorPertama === null) {
-                throw new \RuntimeException(
-                    "Pengajuan #{$submission->id} tidak punya parameter indikator, tidak ada yang dianalisis."
-                );
-            }
-
-            AiAssessment::create([
-                'submission_id' => $submission->id,
-                'indicator_id' => $indikatorPertama,
-                'mesin' => 'rules',
-                'model' => 'physical-gate',
-                'versi_prompt' => 'gate-v1',
-                'usulan_bintang' => null,
-                'keyakinan' => null,
-                'ringkasan' => $temuan === []
-                    ? 'Gate fisik lolos: format & kelengkapan dasar terpenuhi.'
-                    : count($temuan).' temuan gate fisik: '.collect($temuan)->pluck('pesan')->take(5)->implode(' · '),
-                'keluaran_mentah' => ['temuan' => $temuan],
-            ]);
-
-            foreach ($submission->parameters as $param) {
-                $this->nilaiIndikator($llm, $submission->id, $param, $teksPerIndikator);
-            }
-        });
+    private function catatProgres(string $tahap, string $detail, int $persen): void
+    {
+        $this->progressCache()->put(
+            'analisis_ai_progress:'.$this->submissionId,
+            [
+                'tahap' => $tahap,
+                'detail' => $detail,
+                'persen' => max(0, min(100, $persen)),
+                'diperbarui_pada' => now()->toIso8601String(),
+            ],
+            now()->addMinutes(15)
+        );
     }
 
     /**
@@ -79,8 +120,15 @@ class JalankanAnalisisAi implements ShouldQueue
     private function jalankanOcr(Submission $submission, OcrService $ocr): array
     {
         $teks = [];
+        $evidences = $submission->evidences->values();
+        $total = $evidences->count();
 
-        foreach ($submission->evidences as $evidence) {
+        foreach ($evidences as $idx => $evidence) {
+            if ($total > 0) {
+                $persen = 10 + (int) round((($idx + 1) / $total) * 35);
+                $this->catatProgres('Ekstraksi OCR', 'Membaca berkas '.($idx + 1)."/{$total}: {$evidence->nama_asli}", $persen);
+            }
+
             $hasil = $this->salinanTeks($evidence, $ocr);
 
             if ($hasil === null || trim($hasil) === '') {

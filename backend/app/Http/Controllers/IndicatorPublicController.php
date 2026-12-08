@@ -7,17 +7,8 @@ use App\Models\PredicateThreshold;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/**
- * Indicator master data for every logged-in role (used by the innovator form).
- */
 class IndicatorPublicController extends Controller
 {
-    /**
-     * GET /api/indikators — requires login (all roles).
-     *
-     * In-scope indicators plus their tiers for the current year.
-     * Query: ?tahun= (optional, defaults to the current year)
-     */
     public function index(Request $request): JsonResponse
     {
         $tahun = (int) $request->query('tahun', now()->year);
@@ -46,11 +37,6 @@ class IndicatorPublicController extends Controller
         return response()->json(['tahun' => $tahun, 'data' => $indikators]);
     }
 
-    /**
-     * GET /api/predikat — requires login (all roles).
-     *
-     * Predicate thresholds for the current year. Query: ?tahun= (optional)
-     */
     public function predikat(Request $request): JsonResponse
     {
         $tahun = (int) $request->query('tahun', now()->year);

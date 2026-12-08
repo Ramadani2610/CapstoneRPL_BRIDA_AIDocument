@@ -21,6 +21,10 @@ class LlmClient
      */
     public function nilaiKesesuaian(Indicator $indicator, string $teksBukti): array
     {
+        $teksDipakai = mb_strlen($teksBukti) > 24000
+            ? mb_substr($teksBukti, 0, 24000)."\n\n[... sebagian teks dipotong agar sesuai batas konteks ...]"
+            : $teksBukti;
+
         $prompt = <<<PROMPT
         Kamu adalah asisten verifikasi dokumen inovasi daerah. Kamu HANYA membaca fakta dari teks bukti.
 
@@ -32,7 +36,7 @@ class LlmClient
 
         TEKS BUKTI (hasil OCR, apa adanya):
         """
-        {$teksBukti}
+        {$teksDipakai}
         """
 
         Jawab LANGSUNG dengan satu objek JSON, tanpa penjelasan, tanpa markdown:
@@ -53,19 +57,7 @@ class LlmClient
                     : "Jawab ULANG. Hanya satu objek JSON valid, tanpa kalimat lain, tanpa markdown:\n".
                       '{"usulan_bintang": 1|2|3|null, "keyakinan": 0.0-1.0, "ringkasan": "alasan singkat", "fakta": []}';
 
-                $respons = Http::withToken((string) config('services.llm.api_key'))
-                    ->timeout(120)
-                    ->acceptJson()
-                    ->post(rtrim((string) config('services.llm.base_url'), '/').'/chat/completions', [
-                        'model' => $model,
-                        'messages' => [
-                            ['role' => 'system', 'content' => 'Kamu menjawab hanya dengan JSON valid, tanpa markdown.'],
-                            ['role' => 'user', 'content' => $pesan],
-                        ],
-                        'temperature' => 0.1,
-                        'max_tokens' => 2000,
-                        'stream' => false,
-                    ]);
+                $respons = $this->kirimChat((string) $model, $pesan);
 
                 if (! $respons->successful()) {
                     Log::warning('LLM tidak sukses', ['status' => $respons->status()]);
@@ -118,6 +110,51 @@ class LlmClient
                 'model' => $model,
             ];
         }
+    }
+
+    /**
+     * Kirim request chat completions dengan auto-retry + backoff untuk error sementara (429/502/503/504).
+     */
+    private function kirimChat(string $model, string $pesan): \Illuminate\Http\Client\Response
+    {
+        $url = rtrim((string) config('services.llm.base_url'), '/').'/chat/completions';
+        $payload = [
+            'model' => $model,
+            'messages' => [
+                ['role' => 'system', 'content' => 'Kamu menjawab hanya dengan JSON valid, tanpa markdown.'],
+                ['role' => 'user', 'content' => $pesan],
+            ],
+            'temperature' => 0.1,
+            'max_tokens' => 2000,
+            'stream' => false,
+        ];
+
+        $maksCoba = 4;
+        $jedaDetik = [2, 5, 10];
+        $respons = null;
+
+        for ($attempt = 1; $attempt <= $maksCoba; $attempt++) {
+            try {
+                $respons = Http::withToken((string) config('services.llm.api_key'))
+                    ->timeout(120)
+                    ->acceptJson()
+                    ->post($url, $payload);
+
+                if (! in_array($respons->status(), [429, 502, 503, 504], true) || $attempt === $maksCoba) {
+                    return $respons;
+                }
+            } catch (\Illuminate\Http\Client\ConnectionException $e) {
+                if ($attempt === $maksCoba) {
+                    throw $e;
+                }
+            }
+
+            if (! app()->runningUnitTests()) {
+                sleep($jedaDetik[$attempt - 1] ?? 5);
+            }
+        }
+
+        return $respons;
     }
 
     private function ekstrakJson(string $teks): ?array

@@ -1,11 +1,22 @@
 <?php
 
+use App\Http\Controllers\Admin\AuditLogController as AdminAuditLogController;
+use App\Http\Controllers\Admin\IndicatorController as AdminIndicatorController;
+use App\Http\Controllers\Admin\ParameterController;
+use App\Http\Controllers\Admin\PredikatController;
+use App\Http\Controllers\Admin\StatistikController;
+use App\Http\Controllers\Admin\SubmissionAdminController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\AssessmentController;
+use App\Http\Controllers\AuditFeedController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DecisionController;
+use App\Http\Controllers\EvidenceController;
 use App\Http\Controllers\IndicatorPublicController;
 use App\Http\Controllers\QueueController;
-use App\Http\Controllers\EvidenceController;
 use App\Http\Controllers\SubmissionController;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 
 /*
 | Routes in this file are prefixed with /api by Laravel.
@@ -22,7 +33,8 @@ Route::post('/login', [AuthController::class, 'login'])
     ->middleware('throttle:5,1')
     ->name('auth.login');
 
-Route::middleware('auth:sanctum')->group(function () {
+// Enable session auth for same-origin requests (Blade SPA → API on same domain)
+Route::middleware([EnsureFrontendRequestsAreStateful::class, 'auth:sanctum'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::get('/me', [AuthController::class, 'me'])->name('auth.me');
 
@@ -30,8 +42,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/indikators', [IndicatorPublicController::class, 'index'])->name('indikators.index');
     Route::get('/predikat', [IndicatorPublicController::class, 'predikat'])->name('predikat.index');
 
+    // Terbuka untuk semua role; otorisasi per-berkas (pemilik, verifikator,
+    // admin) ditegakkan di EvidenceController::file.
+    Route::get('/evidences/{evidence}/file', [EvidenceController::class, 'file'])->name('evidences.file');
+
     Route::middleware('role:inovator')->group(function () {
-        Route::get('/dashboard/inovator', [SubmissionController::class, 'dashboard'])->name('inovator.dashboard');
+        Route::get('/dashboard/inovator', [SubmissionController::class, 'dashboard'])->name('inovator.dashboard.api');
 
         Route::get('/submissions', [SubmissionController::class, 'index'])->name('submissions.index');
         Route::post('/submissions', [SubmissionController::class, 'store'])->name('submissions.store');
@@ -43,7 +59,6 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/submissions/{submission}/parameters', [SubmissionController::class, 'parameters'])->name('submissions.parameters');
         Route::put('/submissions/{submission}/parameters/{indicator}', [SubmissionController::class, 'simpanParameter'])->name('submissions.parameters.simpan');
 
-        Route::get('/evidences/{evidence}/file', [EvidenceController::class, 'file'])->name('evidences.file');
         Route::post('/submissions/{submission}/evidences', [EvidenceController::class, 'store'])->name('evidences.store');
         Route::delete('/evidences/{evidence}', [EvidenceController::class, 'destroy'])->name('evidences.destroy');
 
@@ -56,5 +71,45 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/queue', [QueueController::class, 'index'])->name('queue.index');
         Route::get('/queue/{submission}', [QueueController::class, 'show'])->name('queue.show');
+
+        Route::post('/submissions/{submission}/run-ai', [AssessmentController::class, 'run'])->name('assessments.run');
+        Route::get('/submissions/{submission}/assessments', [AssessmentController::class, 'index'])->name('assessments.index');
+
+        Route::post('/submissions/{submission}/decisions', [DecisionController::class, 'store'])->name('decisions.store');
+        Route::get('/submissions/{submission}/decisions', [DecisionController::class, 'index'])->name('decisions.index');
+        Route::post('/submissions/{submission}/request-revision', [DecisionController::class, 'mintaRevisi'])->name('decisions.revisi');
+
+        Route::get('/failed-jobs', [QueueController::class, 'failedJobs'])->name('queue.failed');
+        Route::post('/failed-jobs/{id}/retry', [QueueController::class, 'retry'])->name('queue.failed.retry');
+
+        Route::get('/audit', [AuditFeedController::class, 'index'])->name('audit.feed');
+    });
+
+    Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/dashboard', [StatistikController::class, 'dashboard'])->name('dashboard.api');
+
+        Route::get('/indicators', [AdminIndicatorController::class, 'index'])->name('indicators.index');
+        Route::get('/indicators/{indicator}', [AdminIndicatorController::class, 'show'])->name('indicators.show');
+        Route::put('/indicators/{indicator}', [AdminIndicatorController::class, 'update'])->name('indicators.update');
+
+        Route::get('/indicators/{indicator}/parameters', [ParameterController::class, 'index'])->name('parameters.index');
+        Route::post('/indicators/{indicator}/parameters', [ParameterController::class, 'store'])->name('parameters.store');
+        Route::put('/parameters/{tier}', [ParameterController::class, 'update'])->name('parameters.update');
+        Route::delete('/parameters/{tier}', [ParameterController::class, 'destroy'])->name('parameters.destroy');
+
+        Route::get('/predikat', [PredikatController::class, 'index'])->name('predikat.index');
+        Route::post('/predikat', [PredikatController::class, 'store'])->name('predikat.store');
+        Route::put('/predikat/{predikat}', [PredikatController::class, 'update'])->name('predikat.update');
+        Route::delete('/predikat/{predikat}', [PredikatController::class, 'destroy'])->name('predikat.destroy');
+
+        Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+        Route::post('/users', [AdminUserController::class, 'store'])->name('users.store');
+        Route::get('/users/{user}', [AdminUserController::class, 'show'])->name('users.show');
+        Route::put('/users/{user}', [AdminUserController::class, 'update'])->name('users.update');
+        Route::patch('/users/{user}/status', [AdminUserController::class, 'ubahStatus'])->name('users.status');
+        Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('users.destroy');
+
+        Route::get('/submissions', [SubmissionAdminController::class, 'index'])->name('submissions.index');
+        Route::get('/log-audit', [AdminAuditLogController::class, 'index'])->name('log-audit.index');
     });
 });

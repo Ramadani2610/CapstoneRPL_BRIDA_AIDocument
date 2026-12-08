@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AiAssessment;
 use App\Models\Submission;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -52,26 +51,29 @@ class QueueController extends Controller
             $query->where('status', $request->query('status'));
         }
 
-        $data = $query->orderBy('submitted_at')->paginate(10)->through(function (Submission $s) {
-            $saran = AiAssessment::where('submission_id', $s->id)
-                ->orderByDesc('id')->first();
+        $data = $query
+            ->with(['user', 'assessments' => fn ($a) => $a->orderByDesc('id')])
+            ->orderBy('submitted_at')
+            ->paginate(10)
+            ->through(function (Submission $s) {
+                $saran = $s->assessments->first();
 
-            return [
-                'id' => $s->id,
-                'kode' => 'INV-'.$s->tahun.'-'.str_pad((string) $s->id, 3, '0', STR_PAD_LEFT),
-                'judul' => $s->judul,
-                'opd' => $s->opd,
-                'diajukan_oleh' => $s->user?->name,
-                'tgl_diajukan' => $s->submitted_at?->toISOString(),
-                'jumlah_dokumen' => $s->evidences_count,
-                'status' => $s->status,
-                'saran_ai' => $saran ? [
-                    'label' => $saran->ringkasan,
-                    'keyakinan' => $saran->keyakinan,
-                    'usulan_bintang' => $saran->usulan_bintang,
-                ] : null,
-            ];
-        });
+                return [
+                    'id' => $s->id,
+                    'kode' => $s->kode,
+                    'judul' => $s->judul,
+                    'opd' => $s->opd,
+                    'diajukan_oleh' => $s->user?->name,
+                    'tgl_diajukan' => $s->submitted_at?->toISOString(),
+                    'jumlah_dokumen' => $s->evidences_count,
+                    'status' => $s->status,
+                    'saran_ai' => $saran ? [
+                        'label' => $saran->ringkasan,
+                        'keyakinan' => $saran->keyakinan,
+                        'usulan_bintang' => $saran->usulan_bintang,
+                    ] : null,
+                ];
+            });
 
         return response()->json($data);
     }
@@ -81,10 +83,9 @@ class QueueController extends Controller
      */
     public function show(Request $request, Submission $submission): JsonResponse
     {
-        $submission->load(['user', 'parameters.indicator', 'parameters.tier', 'evidences.indicator', 'decisions.indicator']);
+        $submission->load(['user', 'parameters.indicator', 'parameters.tier', 'evidences.indicator', 'decisions.indicator', 'assessments' => fn ($a) => $a->orderByDesc('id')]);
 
-        $assessments = AiAssessment::where('submission_id', $submission->id)
-            ->orderByDesc('id')->get();
+        $assessments = $submission->assessments;
 
         $perIndikator = [];
         foreach ($submission->parameters as $p) {
@@ -121,7 +122,7 @@ class QueueController extends Controller
 
         return response()->json([
             'id' => $submission->id,
-            'kode' => 'INV-'.$submission->tahun.'-'.str_pad((string) $submission->id, 3, '0', STR_PAD_LEFT),
+            'kode' => $submission->kode,
             'judul' => $submission->judul,
             'deskripsi' => $submission->deskripsi,
             'opd' => $submission->opd,

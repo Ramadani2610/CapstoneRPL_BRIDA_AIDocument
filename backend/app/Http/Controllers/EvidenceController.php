@@ -11,21 +11,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/**
- * Evidence files — upload, download, delete.
- *
- * Allowed formats per indicator (locked in design):
- *   pdf             : .pdf
- *   pdf_atau_gambar : .pdf, .jpg, .jpeg, .png
- *   foto            : .jpg, .jpeg, .png
- *   video           : rejected (out of scope)
- *
- * Files go through EvidenceStorage so EVIDENCE_DISK switches modes without
- * touching this class. Never call Storage::disk() directly here.
- *
- * The name on disk is a random UUID; `nama_asli` is kept for display.
- * Downloads only happen through GET /api/evidences/{evidence}/file.
- */
 class EvidenceController extends Controller
 {
     private const EKSTENSI = [
@@ -34,9 +19,6 @@ class EvidenceController extends Controller
         'foto' => ['jpg', 'jpeg', 'png'],
     ];
 
-    /**
-     * POST /api/submissions/{submission}/evidences — role: inovator
-     */
     public function store(Request $request, Submission $submission): JsonResponse
     {
         abort_if($submission->user_id !== $request->user()->id, 404, 'Pengajuan tidak ditemukan.');
@@ -62,7 +44,7 @@ class EvidenceController extends Controller
             ], 422);
         }
 
-        // A tier must be chosen first — "one tier, one evidence"
+        // Tier harus dipilih dulu — "satu tier, satu berkas"
         $param = SubmissionParameter::where('submission_id', $submission->id)
             ->where('indicator_id', $indikator->id)
             ->first();
@@ -98,12 +80,6 @@ class EvidenceController extends Controller
         ], 201);
     }
 
-    /**
-     * GET /api/evidences/{evidence}/file — requires login.
-     *
-     * Allowed for verifikator/admin, or the innovator who owns it. Works in both
-     * storage modes.
-     */
     public function file(Request $request, Evidence $evidence): StreamedResponse
     {
         $user = $request->user();
@@ -119,9 +95,6 @@ class EvidenceController extends Controller
         return EvidenceStorage::kirim($evidence->path, $evidence->nama_asli, $evidence->mime);
     }
 
-    /**
-     * DELETE /api/evidences/{evidence} — role: inovator
-     */
     public function destroy(Request $request, Evidence $evidence): JsonResponse
     {
         $submission = $evidence->submission;
