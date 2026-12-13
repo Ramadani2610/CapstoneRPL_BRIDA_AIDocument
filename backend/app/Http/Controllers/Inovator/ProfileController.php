@@ -3,103 +3,80 @@
 namespace App\Http\Controllers\Inovator;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\UpdatePasswordRequest;
+use App\Http\Requests\UpdateProfileRequest;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\View\View;
 
 class ProfileController extends Controller
 {
-    public function show(Request $request)
+    public function show(Request $request): View
     {
         $user = $request->user();
 
         return view('inovator.profile', compact('user'));
     }
 
-   
-public function update(Request $request)
-{
-    $user = $request->user();
+    public function update(UpdateProfileRequest $request): RedirectResponse
+    {
+        $user = $request->user();
+        $validated = $request->validated();
 
-    $validated = $request->validate([
+        $oldPhoto = $user->profile_photo_path;
+        $newPhoto = $request->hasFile('profile_photo')
+            ? $request->file('profile_photo')->store('profile-photos', 'public')
+            : null;
 
-        'name' => ['required', 'string', 'max:255'],
+        $emailChanged = $user->email !== $validated['email'];
+        unset($validated['profile_photo']);
 
-        'email' => [
-            'required',
-            'email',
-            'max:255',
-            Rule::unique('users', 'email')->ignore($user->id),
-        ],
+        $user->fill($validated);
 
-        'phone' => ['nullable', 'string', 'max:30'],
+        if ($emailChanged) {
+            $user->email_verified_at = null;
+        }
 
-        'jabatan' => ['nullable', 'string', 'max:150'],
+        if ($newPhoto !== null) {
+            $user->profile_photo_path = $newPhoto;
+        }
 
-        'nip' => ['nullable', 'string', 'max:40'],
+        $user->save();
 
-        'profile_photo' => [
-            'nullable',
-            'image',
-            'mimes:jpg,jpeg,png,webp',
-            'max:2048',
-        ],
+        if ($newPhoto !== null && $oldPhoto !== null) {
+            Storage::disk('public')->delete($oldPhoto);
+        }
 
-    ]);
-
-    $oldPhoto = $user->profile_photo_path;
-    $newPhoto = null;
-
-    // Upload foto jika ada foto baru
-    if ($request->hasFile('profile_photo')) {
-
-        $newPhoto = $request->file('profile_photo')
-            ->store('profile-photos', 'public');
-
+        return redirect()
+            ->route($this->ruteProfil($request))
+            ->with('success', 'Profil berhasil diperbarui.');
     }
 
-    // Periksa apakah email berubah
-    $emailChanged = $user->email !== $validated['email'];
+    public function updatePassword(UpdatePasswordRequest $request): RedirectResponse
+    {
+        $validated = $request->validated();
+        $user = $request->user();
 
-    // Perbarui data pribadi
-    unset($validated['profile_photo']);
-    $user->fill($validated);
+        $user->forceFill([
+            'password' => Hash::make($validated['password']),
+        ])->save();
 
-    // Jika email berubah, reset status verifikasi
-    if ($emailChanged) {
-        $user->email_verified_at = null;
+        $user->tokens()->delete();
+        $request->session()->regenerateToken();
+
+        return redirect()
+            ->route($this->ruteProfil($request))
+            ->with('success', 'Kata sandi berhasil diperbarui.');
     }
 
-    // Perbarui lokasi foto
-    if ($newPhoto) {
-        $user->profile_photo_path = $newPhoto;
+    private function ruteProfil(Request $request): string
+    {
+        return match (true) {
+            $request->routeIs('admin.*') => 'admin.profile',
+            $request->routeIs('verifikator.*') => 'verifikator.profile',
+            default => 'inovator.profile',
+        };
     }
-
-    // Simpan perubahan
-    $user->save();
-
-    // Hapus foto lama setelah penyimpanan berhasil
-    if ($newPhoto && $oldPhoto) {
-        Storage::disk('public')->delete($oldPhoto);
-    }
-
-    // Tentukan halaman profil berdasarkan role
-    if ($request->routeIs('admin.profile.update')) {
-
-        $route = 'admin.profile';
-
-    } elseif ($request->routeIs('verifikator.profile.update')) {
-
-        $route = 'verifikator.profile';
-
-    } else {
-
-        $route = 'inovator.profile';
-
-    }
-
-    return redirect()
-        ->route($route)
-        ->with('success', 'Profil berhasil diperbarui.');
-}
 }

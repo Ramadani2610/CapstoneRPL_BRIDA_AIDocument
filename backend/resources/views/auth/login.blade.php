@@ -7,6 +7,11 @@
 
     <title>Masuk - SIGAP Inovasi</title>
 
+    <link rel="icon" type="image/png" href="{{ asset('images/favicon-brida.png') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
@@ -19,7 +24,7 @@
         >
             <div class="relative z-10 -ml-2">
                 <img
-                    src="{{ asset('images/logo-sigap.png') }}"
+                    src="{{ asset('images/logo-brida.png') }}"
                     alt="Logo BRIDA Kota Makassar"
                     class="h-16 w-auto object-contain drop-shadow-md xl:h-20"
                 >
@@ -44,7 +49,7 @@
             <div class="w-full max-w-md rounded-2xl border border-gray-100 bg-white p-6 shadow-sm sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
                 <div class="mb-6 flex justify-center lg:hidden">
                     <img
-                        src="{{ asset('images/logo-sigap.png') }}"
+                        src="{{ asset('images/logo-brida.png') }}"
                         alt="Logo BRIDA Kota Makassar"
                         class="h-16 w-auto object-contain"
                     >
@@ -53,6 +58,15 @@
                 <div class="mb-8 text-center">
                     <h2 class="text-2xl font-bold text-gray-900">Masuk ke SIGAP Inovasi</h2>
                 </div>
+
+                @if (session('success'))
+                    <div
+                        class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+                        role="status"
+                    >
+                        {{ session('success') }}
+                    </div>
+                @endif
 
                 @if ($errors->any())
                     <div
@@ -70,15 +84,16 @@
 
                     <fieldset>
                         <legend class="mb-3 block text-sm font-medium text-gray-700">
-                            Silakan pilih peran Anda. Gunakan akun yang terdaftar di BRIDA Kota Makassar.
+                            Pilih peran Anda (opsional) atau langsung masuk menggunakan akun terdaftar.
                         </legend>
 
                         <div class="grid grid-cols-3 gap-2 sm:gap-3" role="group" aria-label="Pilihan peran">
+                            @php $oldRole = old('role', ''); @endphp
                             <button
                                 type="button"
                                 data-role="inovator"
-                                aria-pressed="false"
-                                class="role-option flex flex-col items-center justify-center rounded-xl border border-gray-200 bg-white px-2 py-3 text-gray-500 transition-all hover:border-[#7a161a]/60 hover:text-[#7a161a]"
+                                aria-pressed="{{ $oldRole === 'inovator' ? 'true' : 'false' }}"
+                                class="role-option flex cursor-pointer flex-col items-center justify-center rounded-xl border px-2 py-3 transition-all {{ $oldRole === 'inovator' ? 'border-[#7a161a] bg-[#7a161a]/10 font-semibold text-[#7a161a] shadow-sm' : 'border-gray-200 bg-white text-gray-500 hover:border-[#7a161a]/60 hover:text-[#7a161a]' }}"
                             >
                                 <svg class="mb-1.5 h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                                     <path d="M9.5 14.5a5 5 0 1 1 5-5c0 1.8-.9 3.1-2.2 4.1-.8.6-1.3 1.3-1.3 2.4h-3c0-1.1-.5-1.8-1.3-2.4A4.9 4.9 0 0 1 9.5 14.5Z"/>
@@ -90,8 +105,8 @@
                             <button
                                 type="button"
                                 data-role="verifikator"
-                                aria-pressed="true"
-                                class="role-option flex flex-col items-center justify-center rounded-xl border border-[#7a161a] bg-[#7a161a]/10 px-2 py-3 font-semibold text-[#7a161a] shadow-sm transition-all"
+                                aria-pressed="{{ $oldRole === 'verifikator' ? 'true' : 'false' }}"
+                                class="role-option flex cursor-pointer flex-col items-center justify-center rounded-xl border px-2 py-3 transition-all {{ $oldRole === 'verifikator' ? 'border-[#7a161a] bg-[#7a161a]/10 font-semibold text-[#7a161a] shadow-sm' : 'border-gray-200 bg-white text-gray-500 hover:border-[#7a161a]/60 hover:text-[#7a161a]' }}"
                             >
                                 <svg class="mb-1.5 h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                                     <path d="M9 11.5 11 13l4-4"/>
@@ -104,8 +119,8 @@
                             <button
                                 type="button"
                                 data-role="admin"
-                                aria-pressed="false"
-                                class="role-option flex flex-col items-center justify-center rounded-xl border border-gray-200 bg-white px-2 py-3 text-gray-500 transition-all hover:border-[#7a161a]/60 hover:text-[#7a161a]"
+                                aria-pressed="{{ $oldRole === 'admin' ? 'true' : 'false' }}"
+                                class="role-option flex cursor-pointer flex-col items-center justify-center rounded-xl border px-2 py-3 transition-all {{ $oldRole === 'admin' ? 'border-[#7a161a] bg-[#7a161a]/10 font-semibold text-[#7a161a] shadow-sm' : 'border-gray-200 bg-white text-gray-500 hover:border-[#7a161a]/60 hover:text-[#7a161a]' }}"
                             >
                                 <svg class="mb-1.5 h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                                     <circle cx="12" cy="8" r="3"/>
@@ -117,7 +132,7 @@
                         </div>
 
                         <p id="role-description" class="mt-3 min-h-8 text-xs text-gray-500">
-                            Tinjau dokumen bukti dengan bantuan rekomendasi AI dan tetapkan keputusan akhir.
+                            Peran akan otomatis terdeteksi sesuai akun Anda jika tidak dipilih.
                         </p>
                     </fieldset>
 
@@ -132,7 +147,10 @@
                             required
                             autofocus
                             autocomplete="username"
-                            aria-describedby="login-error"
+                            autocorrect="off"
+                            autocapitalize="none"
+                            spellcheck="false"
+                            @if ($errors->any()) aria-describedby="login-error" aria-invalid="true" @endif
                             class="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm outline-none transition-all hover:border-[#7a161a]/60 focus:border-[#7a161a] focus:ring-2 focus:ring-[#7a161a]/20"
                         >
                     </div>

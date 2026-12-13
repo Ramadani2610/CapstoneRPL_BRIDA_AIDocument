@@ -89,6 +89,19 @@ class LoginWebTest extends TestCase
     }
 
     #[Test]
+    public function admin_boleh_menggunakan_fitur_verifikator(): void
+    {
+        $admin = $this->user(User::ROLE_ADMIN);
+
+        $this->actingAs($admin);
+
+        $this->get('/verifikator/dashboard')->assertOk();
+        $this->get('/verifikator/antrian-review')->assertOk();
+        $this->get('/verifikator/gagal-diproses')->assertOk();
+        $this->get('/verifikator/riwayat-audit')->assertOk();
+    }
+
+    #[Test]
     public function login_terakhir_diperbarui(): void
     {
         $user = $this->user(User::ROLE_VERIFIKATOR);

@@ -24,8 +24,17 @@ class AuthController extends Controller
     public function create(): View|RedirectResponse
     {
         if (Auth::check()) {
+            $user = Auth::user();
+            if (! $user->aktif) {
+                Auth::logout();
+                request()->session()->invalidate();
+                request()->session()->regenerateToken();
+
+                return view('auth.login');
+            }
+
             return redirect()->route(
-                $this->dashboardRoute(Auth::user()->role)
+                $this->dashboardRoute($user->role)
             );
         }
 
@@ -135,11 +144,23 @@ class AuthController extends Controller
     }
 
     /**
-     * POST /api/logout — requires login. Deletes the current token, 204.
+     * POST /api/logout — requires login. Deletes the current token or ends stateful session, 204.
      */
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $token = $request->user()?->currentAccessToken();
+
+        if ($token && method_exists($token, 'delete')) {
+            $token->delete();
+        }
+
+        if (Auth::guard('web')->check()) {
+            Auth::guard('web')->logout();
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+        }
 
         return response()->json(null, 204);
     }

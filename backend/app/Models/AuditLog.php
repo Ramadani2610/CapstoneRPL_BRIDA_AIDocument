@@ -38,9 +38,12 @@ class AuditLog extends Model
     {
         return match (true) {
             str_contains($path, 'login'), str_contains($path, 'logout') => 'auth',
-            str_contains($path, 'admin/users') => 'pengguna',
-            str_contains($path, 'admin/indicators'), str_contains($path, 'admin/parameters'), str_contains($path, 'admin/predikat') => 'indikator',
-            str_contains($path, 'run-ai'), str_contains($path, 'assess') => 'analisis-ai',
+            str_contains($path, 'admin/users'), str_contains($path, 'admin/pengguna') => 'pengguna',
+            str_contains($path, 'admin/indicators'),
+            str_contains($path, 'admin/indikator'),
+            str_contains($path, 'admin/parameters'),
+            str_contains($path, 'admin/predikat') => 'indikator',
+            str_contains($path, 'run-ai'), str_contains($path, 'assess'), str_contains($path, 'retry') => 'analisis-ai',
             default => 'pengajuan',
         };
     }
