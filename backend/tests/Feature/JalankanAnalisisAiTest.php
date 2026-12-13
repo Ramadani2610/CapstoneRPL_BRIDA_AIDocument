@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Jobs\JalankanAnalisisAi;
 use App\Models\AiAssessment;
+use App\Models\Indicator;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\LlmClient;
 use App\Services\OcrService;
+use App\Services\PhysicalGateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\Test;
@@ -28,7 +30,7 @@ class JalankanAnalisisAiTest extends TestCase
             'status' => Submission::STATUS_DIPROSES,
         ]);
 
-        $indikator = \App\Models\Indicator::firstOrCreate(
+        $indikator = Indicator::firstOrCreate(
             ['kode' => 21],
             [
                 'nama' => 'Kematangan',
@@ -66,7 +68,7 @@ class JalankanAnalisisAiTest extends TestCase
         $submission = $this->submission();
 
         (new JalankanAnalisisAi($submission->id))->handle(
-            app(\App\Services\PhysicalGateService::class),
+            app(PhysicalGateService::class),
             app(OcrService::class),
             app(LlmClient::class),
         );
@@ -105,7 +107,7 @@ class JalankanAnalisisAiTest extends TestCase
         $submission = $this->submission();
 
         (new JalankanAnalisisAi($submission->id))->handle(
-            app(\App\Services\PhysicalGateService::class),
+            app(PhysicalGateService::class),
             app(OcrService::class),
             app(LlmClient::class),
         );
@@ -131,7 +133,7 @@ class JalankanAnalisisAiTest extends TestCase
         $submission = $this->submission();
 
         (new JalankanAnalisisAi($submission->id))->handle(
-            app(\App\Services\PhysicalGateService::class),
+            app(PhysicalGateService::class),
             app(OcrService::class),
             app(LlmClient::class),
         );

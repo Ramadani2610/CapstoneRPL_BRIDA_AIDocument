@@ -48,38 +48,50 @@ class OcrService
      */
     private function dariPdf(string $path): array
     {
-        $teks = $this->jalankan([config('services.ocr.pdftotext', 'pdftotext'), '-layout', $path, '-']);
+        $maksHalaman = max(1, (int) config('services.ocr.max_halaman', 12));
+
+        $teks = $this->jalankan([
+            config('services.ocr.pdftotext', 'pdftotext'),
+            '-f', '1',
+            '-l', (string) $maksHalaman,
+            '-layout',
+            $path,
+            '-',
+        ]);
 
         if (mb_strlen(trim($teks)) >= (int) config('services.ocr.ambang_teks', 120)) {
-            return ['teks' => trim($teks), 'status' => 'berhasil', 'metode' => 'pdftotext'];
+            return ['teks' => mb_substr(trim($teks), 0, 100000), 'status' => 'berhasil', 'metode' => 'pdftotext'];
         }
 
         $dir = $this->tempDir();
-        $prefix = $dir.DIRECTORY_SEPARATOR.'hal';
 
-        $this->jalankan([
-            config('services.ocr.pdftoppm', 'pdftoppm'), '-png',
-            '-r', (string) (int) config('services.ocr.dpi', 200),
-            '-f', '1', '-l', (string) (int) config('services.ocr.max_halaman', 12),
-            $path, $prefix,
-        ]);
+        try {
+            $prefix = $dir.DIRECTORY_SEPARATOR.'hal';
 
-        $halaman = glob($prefix.'-*.png') ?: [];
-        sort($halaman);
+            $this->jalankan([
+                config('services.ocr.pdftoppm', 'pdftoppm'), '-png',
+                '-r', (string) (int) config('services.ocr.dpi', 200),
+                '-f', '1', '-l', (string) $maksHalaman,
+                $path, $prefix,
+            ]);
 
-        $potongan = [];
+            $halaman = glob($prefix.'-*.png') ?: [];
+            sort($halaman);
 
-        foreach ($halaman as $i => $gambar) {
-            $potongan[] = "\n=== halaman ".($i + 1)." ===\n".$this->ocrGambar($gambar);
+            $potongan = [];
+
+            foreach ($halaman as $i => $gambar) {
+                $potongan[] = "\n=== halaman ".($i + 1)." ===\n".$this->ocrGambar($gambar);
+            }
+
+            if ($potongan === []) {
+                return ['teks' => null, 'status' => 'gagal', 'alasan' => 'Tidak ada halaman yang bisa dirender.'];
+            }
+
+            return ['teks' => mb_substr(trim(implode("\n", $potongan)), 0, 100000), 'status' => 'berhasil', 'metode' => 'pdftoppm+tesseract'];
+        } finally {
+            $this->bersihkanDir($dir);
         }
-
-        $this->bersihkanDir($dir);
-
-        if ($potongan === []) {
-            return ['teks' => null, 'status' => 'gagal', 'alasan' => 'Tidak ada halaman yang bisa dirender.'];
-        }
-
-        return ['teks' => trim(implode("\n", $potongan)), 'status' => 'berhasil', 'metode' => 'pdftoppm+tesseract'];
     }
 
     /**
@@ -118,7 +130,7 @@ class OcrService
     private function jalankan(array $perintah): string
     {
         try {
-            $hasil = Process::timeout(300)->run($perintah);
+            $hasil = Process::timeout(120)->run($perintah);
 
             return $hasil->successful() ? $this->sanitasiUtf8($hasil->output()) : '';
         } catch (\Throwable $e) {
@@ -144,7 +156,7 @@ class OcrService
     private function tempDir(): string
     {
         $dir = storage_path('app/ocr-tmp/'.uniqid('ocr_', true));
-        @mkdir($dir, 0777, true);
+        @mkdir($dir, 0700, true);
 
         return $dir;
     }
