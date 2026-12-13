@@ -20,7 +20,7 @@ class ScoreCalculatorTest extends TestCase
     {
         parent::setUp();
 
-        $this->kalkulator = new ScoreCalculator();
+        $this->kalkulator = new ScoreCalculator;
     }
 
     #[Test]

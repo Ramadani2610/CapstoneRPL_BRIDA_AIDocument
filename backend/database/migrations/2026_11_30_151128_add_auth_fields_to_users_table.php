@@ -1,4 +1,3 @@
-
 <?php
 
 use Illuminate\Database\Migrations\Migration;
@@ -10,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
-            // Guard idempotency: some environments already have these columns.
+            // Guard idempotency: role/instansi/aktif already exist from 2026_10_05_000001.
             if (! Schema::hasColumn('users', 'username')) {
                 $table->string('username')->nullable()->unique();
             }
@@ -28,15 +27,12 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('users', function (Blueprint $table) {
-            $table->dropUnique(['username']);
-            $table->dropIndex(['role']);
-            $table->dropColumn([
-                'username',
-                'role',
-                'instansi',
-                'aktif',
-            ]);
-        });
+        // Only drop `username`, since `role`/`instansi`/`aktif` belong to 2026_10_05_000001.
+        if (Schema::hasColumn('users', 'username')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->dropUnique(['username']);
+                $table->dropColumn('username');
+            });
+        }
     }
 };

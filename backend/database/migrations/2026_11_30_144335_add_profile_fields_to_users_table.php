@@ -1,4 +1,3 @@
-
 <?php
 
 use Illuminate\Database\Migrations\Migration;
@@ -13,15 +12,18 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
-
-            $table->string('phone', 30)->nullable();
-
-            $table->string('jabatan', 150)->nullable();
-
-            $table->string('nip', 40)->nullable();
-
-            $table->string('profile_photo_path')->nullable();
-
+            if (! Schema::hasColumn('users', 'phone')) {
+                $table->string('phone', 30)->nullable();
+            }
+            if (! Schema::hasColumn('users', 'jabatan')) {
+                $table->string('jabatan', 150)->nullable();
+            }
+            if (! Schema::hasColumn('users', 'nip')) {
+                $table->string('nip', 40)->nullable();
+            }
+            if (! Schema::hasColumn('users', 'profile_photo_path')) {
+                $table->string('profile_photo_path')->nullable();
+            }
         });
     }
 
@@ -30,15 +32,15 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('users', function (Blueprint $table) {
+        $kolom = array_values(array_filter(
+            ['phone', 'jabatan', 'nip', 'profile_photo_path'],
+            fn (string $col) => Schema::hasColumn('users', $col)
+        ));
 
-            $table->dropColumn([
-                'phone',
-                'jabatan',
-                'nip',
-                'profile_photo_path',
-            ]);
-
-        });
+        if ($kolom !== []) {
+            Schema::table('users', function (Blueprint $table) use ($kolom) {
+                $table->dropColumn($kolom);
+            });
+        }
     }
 };

@@ -113,6 +113,9 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => extension_loaded('pdo_pgsql') && filter_var(env('DB_EMULATE_PREPARES', false), FILTER_VALIDATE_BOOL) ? [
+                PDO::ATTR_EMULATE_PREPARES => true,
+            ] : [],
         ],
 
         // Local PostgreSQL, tried first when DB_PROFILE is auto or local.
@@ -145,6 +148,9 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'require'),
+            'options' => extension_loaded('pdo_pgsql') && filter_var(env('DB_EMULATE_PREPARES', false), FILTER_VALIDATE_BOOL) ? [
+                PDO::ATTR_EMULATE_PREPARES => true,
+            ] : [],
         ],
 
         'sqlsrv' => [

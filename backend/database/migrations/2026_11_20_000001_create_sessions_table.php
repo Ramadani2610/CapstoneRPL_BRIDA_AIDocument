@@ -24,6 +24,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('sessions');
+        // `sessions` is owned by 0001_01_01_000000_create_users_table; do not drop it here.
     }
 };

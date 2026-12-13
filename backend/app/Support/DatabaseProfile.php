@@ -50,12 +50,19 @@ final class DatabaseProfile
 
     /**
      * Profile requested through the environment, normalised to a known value.
+     * Di lingkungan production, mode `auto` tidak pernah mem-probe localhost secara diam-diam
+     * melainkan langsung mengarah ke `cloud` kecuali `DB_PROFILE=local` diset eksplisit.
      */
     public static function requested(): string
     {
         $profile = strtolower(trim((string) config('database.profile', self::AUTO)));
+        $normal = in_array($profile, [self::AUTO, self::LOCAL, self::CLOUD], true) ? $profile : self::AUTO;
 
-        return in_array($profile, [self::AUTO, self::LOCAL, self::CLOUD], true) ? $profile : self::AUTO;
+        if ($normal === self::AUTO && config('app.env') === 'production') {
+            return self::CLOUD;
+        }
+
+        return $normal;
     }
 
     /**

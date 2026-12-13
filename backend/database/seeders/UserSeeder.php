@@ -34,7 +34,8 @@ class UserSeeder extends Seeder
         ];
 
         foreach ($akun as $data) {
-            User::updateOrCreate(
+            // firstOrCreate: aman dijalankan ulang tanpa menimpa kata sandi atau mengaktifkan ulang akun nonaktif.
+            User::firstOrCreate(
                 ['email' => $data['email']],
                 [...$data, 'password' => $password, 'aktif' => true],
             );
