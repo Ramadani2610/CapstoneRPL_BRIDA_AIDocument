@@ -1,5 +1,6 @@
 compiled.php
 config.php
+database-profile.cache
 down
 events.scanned.php
 maintenance.php
