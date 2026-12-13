@@ -3,37 +3,32 @@
 namespace App\Http\Controllers;
 
 use App\Models\Submission;
+use App\Services\AiRecommendationSummary;
+use App\Services\QueueInspectionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
-/** Verification queue. */
+/** Verification queue (API). */
 class QueueController extends Controller
 {
-    /**
-     * GET /api/dashboard/verifikator — role: verifikator
-     */
-    public function dashboard(Request $request): JsonResponse
+    public function __construct(private QueueInspectionService $queueService) {}
+
+    public function dashboard(): JsonResponse
     {
         return response()->json([
             'menunggu' => Submission::antrian()->count(),
             'diproses' => Submission::where('status', Submission::STATUS_DIPROSES)->count(),
-            'selesai_hari_ini' => Submission::where('status', Submission::STATUS_DITERIMA)
+            'selesai_hari_ini' => Submission::whereIn('status', [Submission::STATUS_DITERIMA, Submission::STATUS_DITOLAK])
                 ->whereDate('decided_at', today())
                 ->count(),
-            'gagal' => DB::table('failed_jobs')->count(),
+            'gagal' => $this->queueService->totalGagal(),
         ]);
     }
 
-    /**
-     * GET /api/queue — role: verifikator.
-     *
-     * Query: ?tab=menunggu|selesai · ?q= · ?status=
-     */
     public function index(Request $request): JsonResponse
     {
-        $query = Submission::query()->with('user')->withCount('evidences');
+        $query = Submission::query()->withCount('evidences');
 
         $tab = $request->query('tab', 'menunggu');
         if ($tab === 'selesai') {
@@ -43,8 +38,10 @@ class QueueController extends Controller
         }
 
         if ($request->filled('q')) {
-            $q = $request->query('q');
-            $query->where(fn ($w) => $w->where('judul', 'ilike', "%{$q}%")->orWhere('opd', 'ilike', "%{$q}%"));
+            $q = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower((string) $request->query('q')));
+            $like = "%{$q}%";
+            $query->where(fn ($w) => $w->whereRaw('LOWER(judul) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(opd) LIKE ?', [$like]));
         }
 
         if ($request->filled('status')) {
@@ -52,11 +49,16 @@ class QueueController extends Controller
         }
 
         $data = $query
-            ->with(['user', 'assessments' => fn ($a) => $a->orderByDesc('id')])
+            ->with([
+                'user:id,name',
+                'assessments' => fn ($a) => $a->select([
+                    'id', 'submission_id', 'indicator_id', 'mesin', 'usulan_bintang', 'keyakinan', 'is_latest',
+                ])->where('is_latest', true)->orderByDesc('id'),
+            ])
             ->orderBy('submitted_at')
             ->paginate(10)
             ->through(function (Submission $s) {
-                $saran = $s->assessments->first();
+                $ringkasanAi = AiRecommendationSummary::ringkas($s->assessments);
 
                 return [
                     'id' => $s->id,
@@ -67,10 +69,11 @@ class QueueController extends Controller
                     'tgl_diajukan' => $s->submitted_at?->toISOString(),
                     'jumlah_dokumen' => $s->evidences_count,
                     'status' => $s->status,
-                    'saran_ai' => $saran ? [
-                        'label' => $saran->ringkasan,
-                        'keyakinan' => $saran->keyakinan,
-                        'usulan_bintang' => $saran->usulan_bintang,
+                    'saran_ai' => $ringkasanAi ? [
+                        'type' => $ringkasanAi['type'],
+                        'label' => $ringkasanAi['label'],
+                        'score' => $ringkasanAi['score'],
+                        'rata_bintang' => $ringkasanAi['rata_bintang'],
                     ] : null,
                 ];
             });
@@ -78,16 +81,28 @@ class QueueController extends Controller
         return response()->json($data);
     }
 
-    /**
-     * GET /api/queue/{submission} — role: verifikator
-     */
-    public function show(Request $request, Submission $submission): JsonResponse
+    public function show(Submission $submission): JsonResponse
     {
-        $submission->load(['user', 'parameters.indicator', 'parameters.tier', 'evidences.indicator', 'decisions.indicator', 'assessments' => fn ($a) => $a->orderByDesc('id')]);
+        Gate::authorize('review', $submission);
+
+        $submission->load([
+            'user:id,name',
+            'parameters.indicator',
+            'parameters.tier',
+            'evidences.indicator',
+            'decisions.indicator',
+            'assessments' => fn ($a) => $a->where('is_latest', true)->orderByDesc('id'),
+        ]);
 
         $assessments = $submission->assessments;
+        $gateRow = $assessments->firstWhere('mesin', 'rules');
+        $gateFindings = is_array($gateRow?->keluaran_mentah['temuan'] ?? null)
+            ? $gateRow->keluaran_mentah['temuan']
+            : [];
+        $assessmentsNonGate = $assessments->where('mesin', '!=', 'rules');
 
         $perIndikator = [];
+
         foreach ($submission->parameters as $p) {
             $kode = $p->indicator?->kode;
             $evs = $submission->evidences->where('indicator_id', $p->indicator_id)->values();
@@ -108,11 +123,14 @@ class QueueController extends Controller
                     'status_ocr' => $e->status_ocr,
                     'url' => '/api/evidences/'.$e->id.'/file',
                 ]),
-                'usulan_ai' => $assessments->where('indicator_id', $p->indicator_id)->map(fn ($a) => [
+                'usulan_ai' => $assessmentsNonGate->where('indicator_id', $p->indicator_id)->map(fn ($a) => [
                     'mesin' => $a->mesin,
+                    'versi_prompt' => $a->versi_prompt,
                     'usulan_bintang' => $a->usulan_bintang,
                     'keyakinan' => $a->keyakinan,
                     'ringkasan' => $a->ringkasan,
+                    'fakta' => is_array($a->keluaran_mentah['fakta'] ?? null) ? $a->keluaran_mentah['fakta'] : [],
+                    'catatan_kesenjangan' => is_array($a->keluaran_mentah['catatan_kesenjangan'] ?? null) ? $a->keluaran_mentah['catatan_kesenjangan'] : [],
                 ])->values(),
                 'keputusan' => $submission->decisions->firstWhere('indicator_id', $p->indicator_id)?->only([
                     'bintang_final', 'skor', 'catatan',
@@ -131,40 +149,29 @@ class QueueController extends Controller
             'status' => $submission->status,
             'diajukan_oleh' => $submission->user?->name,
             'submitted_at' => $submission->submitted_at?->toISOString(),
+            'gate_summary' => $gateRow?->ringkasan,
+            'gate_findings' => $gateFindings,
             'per_indikator' => $perIndikator,
         ]);
     }
 
-    /**
-     * GET /api/failed-jobs — role: verifikator
-     */
-    public function failedJobs(Request $request): JsonResponse
+    public function failedJobs(): JsonResponse
     {
-        $jobs = DB::table('failed_jobs')->orderByDesc('failed_at')->limit(50)->get();
-
-        $data = $jobs->map(function ($j) {
-            $payload = json_decode($j->payload, true);
-            $namaJob = $payload['displayName'] ?? 'Job';
-
-            return [
-                'id' => $j->id,
-                'job' => class_basename($namaJob),
-                'jenis_error' => class_basename(strtok($j->exception, ':')),
-                'penjelasan' => strtok(strtok($j->exception, "\n"), ':'),
-                'gagal_pada' => $j->failed_at,
-                'bisa_retry' => true,
-            ];
-        });
+        $data = $this->queueService->daftarFailedJobs()->map(fn (array $j) => [
+            'id' => $j['id'],
+            'job' => $j['display_name'],
+            'jenis_error' => $j['jenis_error'],
+            'penjelasan' => $j['ringkasan_error'],
+            'gagal_pada' => $j['failed_at']?->toISOString(),
+            'bisa_retry' => true,
+        ]);
 
         return response()->json(['data' => $data]);
     }
 
-    /**
-     * POST /api/failed-jobs/{id}/retry — role: verifikator
-     */
-    public function retry(Request $request, string $id): JsonResponse
+    public function retry(string $id): JsonResponse
     {
-        $baris = DB::table('failed_jobs')->where('id', $id)->orWhere('uuid', $id)->first();
+        $baris = $this->queueService->cariFailedJob($id);
 
         if (! $baris) {
             return response()->json([
@@ -172,19 +179,10 @@ class QueueController extends Controller
             ], 404);
         }
 
-        Artisan::call('queue:retry', ['id' => [$baris->uuid]]);
-        $keluaran = trim(Artisan::output());
-
-        if (str_contains($keluaran, 'ERROR')) {
-            return response()->json([
-                'message' => 'Job gagal dikirim ulang.',
-                'output' => $keluaran,
-            ], 500);
-        }
+        $this->queueService->retryFailedJob($baris);
 
         return response()->json([
             'message' => 'Job dikirim ulang ke antrian.',
-            'output' => $keluaran,
         ], 202);
     }
 }

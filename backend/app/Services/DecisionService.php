@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Exceptions\IndikatorTidakTerdaftar;
+use App\Exceptions\StatusTidakSesuai;
 use App\Models\AiAssessment;
 use App\Models\Indicator;
 use App\Models\PredicateThreshold;
@@ -45,24 +47,29 @@ class DecisionService
      * @param  array<int, array{indicator_kode: int, bintang_final: int, catatan?: ?string}>  $keputusan
      * @return array{total: float, predikat: ?string, status: string, lengkap: bool}
      *
-     * @throws \App\Exceptions\IndikatorTidakTerdaftar
+     * @throws IndikatorTidakTerdaftar
+     * @throws StatusTidakSesuai
      */
     public function simpanKeputusan(
         Submission $submission,
         array $keputusan,
         int $userId,
     ): array {
-        $this->pastikanBolehDiubah($submission);
-
         return DB::transaction(function () use ($submission, $keputusan, $userId): array {
-            $diklaim = $submission->parameters->pluck('indicator_id');
+            $locked = Submission::whereKey($submission->id)->lockForUpdate()->firstOrFail();
+            $this->pastikanBolehDiubah($locked);
+
+            $diklaim = $locked->parameters()->pluck('indicator_id');
+            $kodes = collect($keputusan)->pluck('indicator_kode')->unique()->values();
+            $indikatorMap = Indicator::whereIn('kode', $kodes)->get()->keyBy('kode');
 
             foreach ($keputusan as $baris) {
-                $indikator = Indicator::where('kode', $baris['indicator_kode'])->first();
+                $kode = (int) $baris['indicator_kode'];
+                $indikator = $indikatorMap->get($kode);
 
                 if ($indikator === null || ! $indikator->dalam_scope || ! $diklaim->contains($indikator->id)) {
-                    throw new \App\Exceptions\IndikatorTidakTerdaftar(
-                        "Indikator #{$baris['indicator_kode']} tidak termasuk dalam pengajuan ini."
+                    throw new IndikatorTidakTerdaftar(
+                        "Indikator #{$kode} tidak termasuk dalam pengajuan ini."
                     );
                 }
 
@@ -70,10 +77,11 @@ class DecisionService
                 // agar perbandingan ketat dengan usulan AI (cast integer) valid.
                 $bintangFinal = (int) $baris['bintang_final'];
 
-                // Ambil usulan AI yang benar-benar memberi bintang (row rules/
+                // Ambil usulan AI terbaru yang benar-benar memberi bintang (row rules/
                 // ocr-tanpa-teks punya bintang null dan tak boleh dipakai bandingkan).
-                $usulanAi = AiAssessment::where('submission_id', $submission->id)
+                $usulanAi = AiAssessment::where('submission_id', $locked->id)
                     ->where('indicator_id', $indikator->id)
+                    ->terbaru()
                     ->whereNotNull('usulan_bintang')
                     ->orderByDesc('id')
                     ->first();
@@ -81,7 +89,7 @@ class DecisionService
                 $skor = $this->calculator->skorIndikator($indikator->bobot, $bintangFinal);
 
                 VerificatorDecision::updateOrCreate(
-                    ['submission_id' => $submission->id, 'indicator_id' => $indikator->id],
+                    ['submission_id' => $locked->id, 'indicator_id' => $indikator->id],
                     [
                         'ai_assessment_id' => $usulanAi?->id,
                         'bobot_saat_itu' => $indikator->bobot,
@@ -95,22 +103,25 @@ class DecisionService
                 );
             }
 
-            // Total dihitung dari DB: verifikator boleh mengisi keputusan
-            // secara bertahap, bukan satu payload utuh.
-            $total = (float) $submission->decisions()->sum('skor');
+            // Hanya hitung keputusan milik indikator yang aktif diklaim agar keputusan
+            // yatim dari revisi sebelumnya tidak menggelembungkan total skor.
+            $keputusanAktif = $locked->decisions()->whereIn('indicator_id', $diklaim);
+            $jumlahKeputusan = (clone $keputusanAktif)->count();
+            $total = (float) $keputusanAktif->sum('skor');
 
             // Ambang predikat yang tidak cocok tidak menggagalkan keputusan.
-            $predikat = PredicateThreshold::where('tahun', $submission->tahun)
+            $predikat = PredicateThreshold::where('tahun', $locked->tahun)
                 ->where('skor_min', '<=', $total)
                 ->where('skor_max', '>=', $total)
+                ->orderByDesc('skor_min')
                 ->value('nama_predikat');
 
-            $lama = $submission->status;
-            $semuaDiputuskan = $submission->parameters->count() > 0
-                && $submission->decisions()->count() >= $submission->parameters()->count();
+            $lama = $locked->status;
+            $jumlahParam = $diklaim->count();
+            $semuaDiputuskan = $jumlahParam > 0 && $jumlahKeputusan >= $jumlahParam;
             $statusBaru = $semuaDiputuskan ? Submission::STATUS_DITERIMA : Submission::STATUS_DIPROSES;
 
-            $submission->update([
+            $locked->update([
                 'status' => $statusBaru,
                 'total_skor' => $total,
                 'predikat' => $predikat,
@@ -119,7 +130,7 @@ class DecisionService
             ]);
 
             SubmissionStatusHistory::create([
-                'submission_id' => $submission->id,
+                'submission_id' => $locked->id,
                 'status_lama' => $lama,
                 'status_baru' => $statusBaru,
                 'oleh_user_id' => $userId,
@@ -127,14 +138,14 @@ class DecisionService
                     ? ($lama === Submission::STATUS_DITERIMA
                         ? 'Koreksi keputusan verifikator. Total skor '.number_format($total, 2, ',', '.').'.'
                         : 'Keputusan verifikator lengkap. Total skor '.number_format($total, 2, ',', '.').'.')
-                    : 'Keputusan sebagian ('.$submission->decisions()->count().'/'.$submission->parameters()->count().' indikator). Pengajuan masih diproses.',
+                    : "Keputusan sebagian ({$jumlahKeputusan}/{$jumlahParam} indikator). Pengajuan masih diproses.",
             ]);
 
             return [
                 'total' => $total,
-                'predikat' => $submission->fresh()->predikat,
-                'status' => $submission->fresh()->status,
-                'lengkap' => $submission->fresh()->status === Submission::STATUS_DITERIMA,
+                'predikat' => $locked->predikat,
+                'status' => $locked->status,
+                'lengkap' => $locked->status === Submission::STATUS_DITERIMA,
             ];
         });
     }
@@ -142,22 +153,23 @@ class DecisionService
     /**
      * Minta revisi dokumen dari inovator.
      *
-     * @throws \App\Exceptions\IndikatorTidakTerdaftar (status tidak sesuai)
+     * @throws StatusTidakSesuai
      */
     public function mintaRevisi(Submission $submission, string $catatan, int $userId): void
     {
-        $this->pastikanBolehDiputuskan($submission);
-
         DB::transaction(function () use ($submission, $catatan, $userId): void {
-            $lama = $submission->status;
-            $submission->update([
+            $locked = Submission::whereKey($submission->id)->lockForUpdate()->firstOrFail();
+            $this->pastikanBolehDiputuskan($locked);
+
+            $lama = $locked->status;
+            $locked->update([
                 'status' => Submission::STATUS_DIREVISI,
                 'catatan_revisi' => $catatan,
                 'verifikator_id' => $userId,
             ]);
 
             SubmissionStatusHistory::create([
-                'submission_id' => $submission->id,
+                'submission_id' => $locked->id,
                 'status_lama' => $lama,
                 'status_baru' => Submission::STATUS_DIREVISI,
                 'oleh_user_id' => $userId,
@@ -167,24 +179,53 @@ class DecisionService
     }
 
     /**
-     * @throws \App\Exceptions\StatusTidakSesuai
+     * Tolak pengajuan secara final dengan alasan tercatat di riwayat status.
+     *
+     * @throws StatusTidakSesuai
+     */
+    public function tolak(Submission $submission, string $catatan, int $userId): void
+    {
+        DB::transaction(function () use ($submission, $catatan, $userId): void {
+            $locked = Submission::whereKey($submission->id)->lockForUpdate()->firstOrFail();
+            $this->pastikanBolehDiputuskan($locked);
+
+            $lama = $locked->status;
+            $locked->update([
+                'status' => Submission::STATUS_DITOLAK,
+                'catatan_revisi' => $catatan,
+                'verifikator_id' => $userId,
+                'decided_at' => now(),
+            ]);
+
+            SubmissionStatusHistory::create([
+                'submission_id' => $locked->id,
+                'status_lama' => $lama,
+                'status_baru' => Submission::STATUS_DITOLAK,
+                'oleh_user_id' => $userId,
+                'catatan' => $catatan,
+            ]);
+        });
+    }
+
+    /**
+     * @throws StatusTidakSesuai
      */
     private function pastikanBolehDiputuskan(Submission $submission): void
     {
         if (! in_array($submission->status, self::statusBolehDiputuskan(), true)) {
-            throw new \App\Exceptions\StatusTidakSesuai(
+            throw new StatusTidakSesuai(
                 'Keputusan hanya dapat dibuat untuk pengajuan yang sedang dalam proses.'
             );
         }
     }
 
     /**
-     * @throws \App\Exceptions\StatusTidakSesuai
+     * @throws StatusTidakSesuai
      */
     private function pastikanBolehDiubah(Submission $submission): void
     {
         if (! in_array($submission->status, self::statusBolehDiubah(), true)) {
-            throw new \App\Exceptions\StatusTidakSesuai(
+            throw new StatusTidakSesuai(
                 'Keputusan hanya dapat diubah untuk pengajuan yang sedang diproses atau sudah diterima.'
             );
         }

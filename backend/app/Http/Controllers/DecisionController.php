@@ -9,6 +9,7 @@ use App\Models\VerificatorDecision;
 use App\Services\DecisionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Throwable;
 
 class DecisionController extends Controller
@@ -54,6 +55,7 @@ class DecisionController extends Controller
 
     public function index(Request $request, Submission $submission): JsonResponse
     {
+        Gate::authorize('review', $submission);
         $data = VerificatorDecision::where('submission_id', $submission->id)
             ->with(['indicator', 'pemutus'])
             ->get()
@@ -88,5 +90,24 @@ class DecisionController extends Controller
         }
 
         return response()->json(['id' => $submission->id, 'status' => Submission::STATUS_DIREVISI]);
+    }
+
+    public function tolak(Request $request, Submission $submission): JsonResponse
+    {
+        $data = $request->validate([
+            'catatan' => ['required', 'string', 'min:5', 'max:2000'],
+        ]);
+
+        try {
+            $this->service->tolak($submission, $data['catatan'], $request->user()->id);
+        } catch (StatusTidakSesuai $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'Gagal memproses penolakan pengajuan.'], 500);
+        }
+
+        return response()->json(['id' => $submission->id, 'status' => Submission::STATUS_DITOLAK]);
     }
 }
