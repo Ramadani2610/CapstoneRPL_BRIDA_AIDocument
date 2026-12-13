@@ -4,13 +4,18 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\AdminManagementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /** User accounts (admin). Passwords are hashed, never returned. */
 class UserController extends Controller
 {
+    public function __construct(private AdminManagementService $adminService) {}
+
     /**
      * GET /api/admin/users — role: admin
      */
@@ -19,10 +24,11 @@ class UserController extends Controller
         $query = User::query()->orderBy('name');
 
         if ($request->filled('q')) {
-            $q = $request->query('q');
-            $query->where(fn ($w) => $w->where('name', 'ilike', "%{$q}%")
-                ->orWhere('email', 'ilike', "%{$q}%")
-                ->orWhere('instansi', 'ilike', "%{$q}%"));
+            $q = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower((string) $request->query('q')));
+            $like = "%{$q}%";
+            $query->where(fn ($w) => $w->whereRaw('LOWER(name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(email) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(COALESCE(instansi, \'\')) LIKE ?', [$like]));
         }
 
         if ($request->filled('role')) {
@@ -54,14 +60,24 @@ class UserController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6'],
+            'password' => ['nullable', 'string', 'min:8'],
             'role' => ['required', Rule::in(['inovator', 'verifikator', 'admin'])],
-            'instansi' => ['nullable', 'string', 'max:255'],
+            'instansi' => ['required', 'string', 'max:255'],
         ]);
 
-        $user = User::create([...$data, 'aktif' => true]);
+        $plainPassword = $data['password'] ?? Str::password(12);
+        $user = User::create([
+            ...$data,
+            'password' => Hash::make($plainPassword),
+            'aktif' => true,
+        ]);
 
-        return response()->json(['id' => $user->id, 'name' => $user->name, 'role' => $user->role], 201);
+        $payload = ['id' => $user->id, 'name' => $user->name, 'role' => $user->role];
+        if (! isset($data['password'])) {
+            $payload['temporary_password'] = $plainPassword;
+        }
+
+        return response()->json($payload, 201);
     }
 
     /**
@@ -91,6 +107,12 @@ class UserController extends Controller
             'instansi' => ['nullable', 'string', 'max:255'],
         ]);
 
+        abort_if(
+            $user->id === $request->user()->id && isset($data['role']) && $data['role'] !== User::ROLE_ADMIN,
+            422,
+            'Tidak dapat menurunkan peran akun sendiri.'
+        );
+
         $user->update($data);
 
         return response()->json(['id' => $user->id, 'role' => $user->role]);
@@ -101,37 +123,53 @@ class UserController extends Controller
      */
     public function ubahStatus(Request $request, User $user): JsonResponse
     {
-        $data = $request->validate(['aktif' => ['required', 'boolean']]);
+        $request->validate(['aktif' => ['required', 'boolean']]);
+        $aktifBaru = $request->boolean('aktif');
 
-        abort_if($user->id === $request->user()->id && $data['aktif'] === false, 422, 'Tidak dapat menonaktifkan akun sendiri.');
+        abort_if($user->id === $request->user()->id && ! $aktifBaru, 422, 'Tidak dapat menonaktifkan akun sendiri.');
 
-        $user->update(['aktif' => $data['aktif']]);
+        $user->update(['aktif' => $aktifBaru]);
+
+        if (! $aktifBaru) {
+            $user->cabutSemuaSesi();
+        }
 
         return response()->json(['id' => $user->id, 'aktif' => $user->aktif]);
     }
 
     /**
+     * POST /api/admin/users/{user}/reset-password — role: admin.
+     */
+    public function resetPassword(Request $request, User $user): JsonResponse
+    {
+        abort_if($user->id === $request->user()->id, 422, 'Tidak dapat mereset kata sandi akun sendiri melalui endpoint ini.');
+
+        $temporaryPassword = $this->adminService->resetKataSandi($user);
+
+        return response()->json([
+            'id' => $user->id,
+            'temporary_password' => $temporaryPassword,
+            'message' => 'Kata sandi pengguna berhasil direset dan sesi aktif telah dicabut.',
+        ]);
+    }
+
+    /**
      * DELETE /api/admin/users/{user} — role: admin.
      *
-     * An account with history (submissions/decisions) is deactivated instead of
+     * An account with history (submissions/decisions/audit) is deactivated instead of
      * deleted, so the audit trail stays intact.
      */
     public function destroy(Request $request, User $user): JsonResponse
     {
         abort_if($user->id === $request->user()->id, 422, 'Tidak dapat menghapus akun sendiri.');
 
-        $punyaRiwayat = $user->submissions()->exists() || $user->decisions()->exists();
-        if ($punyaRiwayat) {
-            $user->update(['aktif' => false]);
-
+        if ($this->adminService->hapusAtauNonaktifkanPengguna($user)) {
             return response()->json([
-                'message' => 'Pengguna memiliki riwayat pengajuan/keputusan — akun dinonaktifkan, tidak dihapus.',
+                'message' => 'Pengguna memiliki riwayat aktivitas — akun dinonaktifkan, tidak dihapus.',
                 'id' => $user->id,
                 'aktif' => false,
             ]);
         }
-
-        $user->delete();
 
         return response()->json(null, 204);
     }

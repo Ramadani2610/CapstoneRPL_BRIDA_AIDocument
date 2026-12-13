@@ -17,20 +17,30 @@ class SubmissionAdminController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Submission::query()->with('user')->withCount('evidences');
+        $validated = $request->validate([
+            'status' => ['nullable', 'string', 'max:30'],
+            'opd' => ['nullable', 'string', 'max:255'],
+            'tahun' => ['nullable', 'integer', 'min:2020', 'max:2100'],
+            'q' => ['nullable', 'string', 'max:255'],
+        ]);
 
-        if ($request->filled('status')) {
-            $query->where('status', $request->query('status'));
+        $query = Submission::query()->with('user:id,name')->withCount('evidences');
+
+        if (! empty($validated['status'])) {
+            $query->where('status', $validated['status']);
         }
-        if ($request->filled('opd')) {
-            $query->where('opd', 'ilike', '%'.$request->query('opd').'%');
+        if (! empty($validated['opd'])) {
+            $opd = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($validated['opd']));
+            $query->whereRaw('LOWER(opd) LIKE ?', ["%{$opd}%"]);
         }
-        if ($request->filled('tahun')) {
-            $query->where('tahun', $request->query('tahun'));
+        if (! empty($validated['tahun'])) {
+            $query->where('tahun', (int) $validated['tahun']);
         }
-        if ($request->filled('q')) {
-            $q = $request->query('q');
-            $query->where(fn ($w) => $w->where('judul', 'ilike', "%{$q}%")->orWhere('opd', 'ilike', "%{$q}%"));
+        if (! empty($validated['q'])) {
+            $q = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($validated['q']));
+            $like = "%{$q}%";
+            $query->where(fn ($w) => $w->whereRaw('LOWER(judul) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(opd) LIKE ?', [$like]));
         }
 
         $data = $query->orderByDesc('updated_at')->paginate(15)->through(fn (Submission $s) => [

@@ -32,7 +32,7 @@ class AdminPagesTest extends TestCase
         $this->actingAs($admin)
             ->get('/admin/dashboard')
             ->assertOk()
-            ->assertViewHas('ringkasan_pengguna', function (array $r) use ($admin) {
+            ->assertViewHas('ringkasan_pengguna', function (array $r) {
                 return $r['total'] === 6
                     && $r['breakdown']->firstWhere('peran', 'Inovator')['jumlah'] === 3
                     && $r['breakdown']->firstWhere('peran', 'Admin')['jumlah'] === 1;

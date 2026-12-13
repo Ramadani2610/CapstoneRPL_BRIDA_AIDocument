@@ -19,16 +19,22 @@ class AuditLogController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = AuditLog::query()->with('user')->orderByDesc('id');
+        $validated = $request->validate([
+            'aksi' => ['nullable', 'string', 'max:20'],
+            'dari' => ['nullable', 'date_format:Y-m-d'],
+            'sampai' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:dari'],
+        ]);
 
-        if ($request->filled('aksi')) {
-            $query->where('aksi', $request->query('aksi'));
+        $query = AuditLog::query()->with('user:id,name,role')->orderByDesc('id');
+
+        if (! empty($validated['aksi'])) {
+            $query->where('aksi', $validated['aksi']);
         }
-        if ($request->filled('dari')) {
-            $query->where('created_at', '>=', $request->query('dari'));
+        if (! empty($validated['dari'])) {
+            $query->where('created_at', '>=', $validated['dari'].' 00:00:00');
         }
-        if ($request->filled('sampai')) {
-            $query->where('created_at', '<=', $request->query('sampai').' 23:59:59');
+        if (! empty($validated['sampai'])) {
+            $query->where('created_at', '<=', $validated['sampai'].' 23:59:59');
         }
 
         $data = $query->paginate(20)->through(fn (AuditLog $l) => [

@@ -3,43 +3,33 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Indicator;
-use App\Models\IndicatorTier;
-use App\Models\Submission;
-use App\Models\User;
+use App\Services\AdminManagementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 /** Aggregate counts for the admin dashboard. Read-only. */
 class StatistikController extends Controller
 {
+    public function __construct(private AdminManagementService $adminService) {}
+
     /**
      * GET /api/admin/dashboard — role: admin
      */
     public function dashboard(Request $request): JsonResponse
     {
-        $total = Submission::count();
+        $tahun = $this->adminService->tahunIndikatorAktif((int) $request->query('tahun', 0));
+        $stat = $this->adminService->ringkasanStatistik($tahun);
+        $perStatus = $stat['status_counts'];
+        $pengguna = $stat['role_counts'];
 
-        $perStatus = Submission::select('status', DB::raw('count(*) as jumlah'))
-            ->groupBy('status')->pluck('jumlah', 'status');
-
-        // Submissions per month for the last 6 months
-        $grafik = Submission::select(
-            DB::raw("to_char(created_at, 'YYYY-MM') as bulan"),
-            DB::raw('count(*) as jumlah'),
-        )
-            ->where('created_at', '>=', now()->subMonths(6)->startOfMonth())
-            ->groupBy(DB::raw("to_char(created_at, 'YYYY-MM')"))
-            ->orderBy('bulan')
-            ->get();
-
-        $pengguna = User::select('role', DB::raw('count(*) as jumlah'))
-            ->groupBy('role')->pluck('jumlah', 'role');
+        $grafik = $stat['grafik_bulanan']->map(fn (array $b) => [
+            'bulan' => $b['kode_bulan'],
+            'jumlah' => $b['jumlah'],
+        ]);
 
         return response()->json([
             'inovasi' => [
-                'total' => $total,
+                'total' => (int) $perStatus->sum(),
                 'disetujui' => (int) ($perStatus['diterima'] ?? 0),
                 'perbaikan' => (int) ($perStatus['direvisi'] ?? 0),
                 'ditolak' => (int) ($perStatus['ditolak'] ?? 0),
@@ -48,17 +38,12 @@ class StatistikController extends Controller
             ],
             'grafik_bulanan' => $grafik,
             'pengguna' => [
-                'total' => User::count(),
+                'total' => (int) $pengguna->sum(),
                 'inovator' => (int) ($pengguna['inovator'] ?? 0),
                 'verifikator' => (int) ($pengguna['verifikator'] ?? 0),
                 'admin' => (int) ($pengguna['admin'] ?? 0),
             ],
-            'indikator' => [
-                'total' => Indicator::count(),
-                'dalam_scope' => Indicator::dalamScope()->count(),
-                'wajib' => Indicator::where('wajib', true)->count(),
-                'parameter_aktif' => IndicatorTier::where('tahun', now()->year)->count(),
-            ],
+            'indikator' => $stat['indikator'],
         ]);
     }
 }

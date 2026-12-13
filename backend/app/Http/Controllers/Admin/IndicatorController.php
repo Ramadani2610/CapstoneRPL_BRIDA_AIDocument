@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Indicator;
+use App\Services\AdminManagementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /** Indicator master data (admin). No create/delete: weights come from the seeder. */
 class IndicatorController extends Controller
 {
+    public function __construct(private AdminManagementService $adminService) {}
+
     /**
      * GET /api/admin/indicators — role: admin
      */
@@ -62,17 +65,12 @@ class IndicatorController extends Controller
 
     /**
      * PUT /api/admin/indicators/{indicator} — role: admin.
-     *
-     * Description and ordering only: `bobot`, `wajib` and `kode` are fixed by Kemendagri.
+     * Selaras dengan aturan update indikator Admin Web agar tidak terjadi split-brain.
      */
     public function update(Request $request, Indicator $indicator): JsonResponse
     {
-        $data = $request->validate([
-            'deskripsi' => ['nullable', 'string', 'max:5000'],
-            'urutan' => ['sometimes', 'integer', 'min:0'],
-        ]);
-
-        $indicator->update($data);
+        $data = $request->validate(AdminManagementService::aturanUpdateIndikator(parsial: true));
+        $this->adminService->perbaruiIndikator($indicator, $data);
 
         return response()->json(['kode' => $indicator->kode]);
     }
