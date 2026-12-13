@@ -43,11 +43,27 @@ class EvidenceStorage
         self::disk()->delete($path);
     }
 
+    /** @var array<string, string> */
+    private const SAFE_INLINE_MIMES = [
+        'application/pdf' => 'application/pdf',
+        'image/jpeg' => 'image/jpeg',
+        'image/png' => 'image/png',
+        'video/mp4' => 'video/mp4',
+        'video/webm' => 'video/webm',
+    ];
+
     public static function kirim(string $path, string $namaAsli, ?string $mime): StreamedResponse
     {
-        return self::disk()->response($path, $namaAsli, array_filter([
-            'Content-Type' => $mime ?: 'application/octet-stream',
-        ]), 'inline');
+        $mimeAman = self::SAFE_INLINE_MIMES[strtolower((string) $mime)] ?? null;
+        $disposition = $mimeAman !== null ? 'inline' : 'attachment';
+        $namaBersih = preg_replace('/[\r\n\x00-\x1F"\\\\\/]+/', '_', basename($namaAsli)) ?: 'berkas';
+
+        return self::disk()->response($path, $namaBersih, [
+            'Content-Type' => $mimeAman ?? 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Cache-Control' => 'private, no-store',
+        ], $disposition);
     }
 
     /**

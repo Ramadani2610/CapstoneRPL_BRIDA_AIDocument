@@ -188,14 +188,24 @@ class InovatorFlowTest extends TestCase
         $submission = $this->draft($inovator);
         [$indikator, $tier] = $this->indikatorDenganTier();
 
-        $submission->parameters()->create([
+        $param = $submission->parameters()->create([
             'indicator_id' => $indikator->id,
             'tier_id' => $tier->id,
             'bintang_diklaim' => 3,
         ]);
 
+        $submission->evidences()->create([
+            'indicator_id' => $indikator->id,
+            'submission_parameter_id' => $param->id,
+            'nama_asli' => 'regulasi.pdf',
+            'path' => 'evidences/'.$submission->id.'/regulasi.pdf',
+            'tipe_file' => 'pdf',
+            'ukuran' => 1024,
+            'status_ocr' => 'belum',
+        ]);
+
         $this->actingAs($inovator)->post("/inovator/{$submission->id}/submit")
-            ->assertRedirect(route('inovator.index'));
+            ->assertRedirect(route('inovator.submit.sukses', $submission));
 
         $submission->refresh();
 

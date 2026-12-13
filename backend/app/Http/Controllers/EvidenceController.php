@@ -5,21 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\Evidence;
 use App\Models\Indicator;
 use App\Models\Submission;
-use App\Models\SubmissionParameter;
 use App\Services\EvidenceStorage;
+use App\Services\EvidenceUploadService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EvidenceController extends Controller
 {
-    private const EKSTENSI = [
-        'pdf' => ['pdf'],
-        'pdf_atau_gambar' => ['pdf', 'jpg', 'jpeg', 'png'],
-        'foto' => ['jpg', 'jpeg', 'png'],
-    ];
-
-    public function store(Request $request, Submission $submission): JsonResponse
+    public function store(Request $request, Submission $submission, EvidenceUploadService $uploader): JsonResponse
     {
         abort_if($submission->user_id !== $request->user()->id, 404, 'Pengajuan tidak ditemukan.');
         abort_unless($submission->bolehDiubah(), 409, 'Pengajuan sudah dikirim dan tidak dapat diubah.');
@@ -31,45 +25,14 @@ class EvidenceController extends Controller
         ]);
 
         $indikator = Indicator::where('kode', $data['indicator_kode'])->firstOrFail();
-        abort_unless($indikator->dalam_scope, 422, 'Indikator ini di luar cakupan sistem.');
 
-        $file = $request->file('file');
-        $ekstensi = strtolower($file->getClientOriginalExtension());
-
-        $diizinkan = self::EKSTENSI[$indikator->tipe_bukti] ?? [];
-        if (! in_array($ekstensi, $diizinkan, true)) {
-            return response()->json([
-                'message' => "Format berkas .{$ekstensi} tidak diterima untuk indikator {$indikator->nama}.",
-                'format_diterima' => $diizinkan,
-            ], 422);
-        }
-
-        // Tier harus dipilih dulu — "satu tier, satu berkas"
-        $param = SubmissionParameter::where('submission_id', $submission->id)
-            ->where('indicator_id', $indikator->id)
-            ->first();
-
-        if (! $param) {
-            return response()->json([
-                'message' => "Pilih tingkat untuk indikator #{$indikator->kode} dulu sebelum mengunggah berkas.",
-            ], 422);
-        }
-
-        $path = EvidenceStorage::simpan($file, $submission->id);
-
-        $evidence = Evidence::create([
-            'submission_id' => $submission->id,
-            'indicator_id' => $indikator->id,
-            'submission_parameter_id' => $param->id,
-            'nama_asli' => $file->getClientOriginalName(),
-            'path' => $path,
-            'tipe_file' => $ekstensi,
-            'mime' => $file->getClientMimeType(),
-            'ukuran' => $file->getSize(),
-            'tahun_dokumen' => $data['tahun_dokumen'] ?? null,
-            'status_ocr' => 'belum',
-            'uploaded_at' => now(),
-        ]);
+        $evidence = $uploader->simpan(
+            $submission,
+            $indikator,
+            $request->file('file'),
+            isset($data['tahun_dokumen']) ? (int) $data['tahun_dokumen'] : null,
+            wajibPilihTier: true,
+        );
 
         return response()->json([
             'id' => $evidence->id,
@@ -85,9 +48,8 @@ class EvidenceController extends Controller
         $user = $request->user();
         $submission = $evidence->submission;
 
-        $boleh = $user->role === 'admin'
-            || $user->role === 'verifikator'
-            || $submission->user_id === $user->id;
+        $boleh = $submission->user_id === $user->id
+            || ($submission->status !== Submission::STATUS_DRAFT && in_array($user->role, ['admin', 'verifikator'], true));
 
         abort_unless($boleh, 403, 'Anda tidak berhak mengakses berkas ini.');
         abort_unless(EvidenceStorage::ada($evidence->path), 404, 'Berkas tidak ditemukan di penyimpanan.');
@@ -102,8 +64,9 @@ class EvidenceController extends Controller
         abort_if($submission->user_id !== $request->user()->id, 404, 'Berkas tidak ditemukan.');
         abort_unless($submission->bolehDiubah(), 409, 'Pengajuan sudah dikirim dan tidak dapat diubah.');
 
-        EvidenceStorage::hapus($evidence->path);
+        $path = $evidence->path;
         $evidence->delete();
+        EvidenceStorage::hapus($path);
 
         return response()->json(null, 204);
     }

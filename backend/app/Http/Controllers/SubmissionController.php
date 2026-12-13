@@ -2,21 +2,26 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\StatusTidakSesuai;
+use App\Http\Requests\StoreSubmissionRequest;
+use App\Http\Requests\UpdateSubmissionRequest;
 use App\Models\Indicator;
 use App\Models\IndicatorTier;
 use App\Models\Submission;
 use App\Models\SubmissionParameter;
 use App\Models\SubmissionStatusHistory;
-use App\Services\EvidenceStorage;
+use App\Services\SubmissionWorkflowService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 class SubmissionController extends Controller
 {
+    public function __construct(private SubmissionWorkflowService $workflow) {}
+
     private function milikSendiri(Request $request, Submission $submission): void
     {
-        abort_if($submission->user_id !== $request->user()->id, 404, 'Pengajuan tidak ditemukan.');
+        Gate::authorize('view', $submission);
     }
 
     private function harusBisaDiubah(Submission $submission): void
@@ -30,14 +35,18 @@ class SubmissionController extends Controller
 
     public function dashboard(Request $request): JsonResponse
     {
-        $q = Submission::where('user_id', $request->user()->id);
+        $counts = Submission::where('user_id', $request->user()->id)
+            ->selectRaw('status, count(*) as jumlah')
+            ->groupBy('status')
+            ->pluck('jumlah', 'status');
 
         return response()->json([
-            'total' => (clone $q)->count(),
-            'draft' => (clone $q)->where('status', Submission::STATUS_DRAFT)->count(),
-            'proses' => (clone $q)->whereIn('status', [Submission::STATUS_DIAJUKAN, Submission::STATUS_DIPROSES])->count(),
-            'revisi' => (clone $q)->where('status', Submission::STATUS_DIREVISI)->count(),
-            'selesai' => (clone $q)->where('status', Submission::STATUS_DITERIMA)->count(),
+            'total' => (int) $counts->sum(),
+            'draft' => (int) ($counts[Submission::STATUS_DRAFT] ?? 0),
+            'proses' => (int) ($counts[Submission::STATUS_DIAJUKAN] ?? 0) + (int) ($counts[Submission::STATUS_DIPROSES] ?? 0),
+            'revisi' => (int) ($counts[Submission::STATUS_DIREVISI] ?? 0),
+            'selesai' => (int) ($counts[Submission::STATUS_DITERIMA] ?? 0),
+            'ditolak' => (int) ($counts[Submission::STATUS_DITOLAK] ?? 0),
         ]);
     }
 
@@ -64,24 +73,9 @@ class SubmissionController extends Controller
         return response()->json($data);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreSubmissionRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'judul' => ['required', 'string', 'min:3', 'max:255'],
-            'deskripsi' => ['nullable', 'string', 'max:5000'],
-            'opd' => ['required', 'string', 'max:255'],
-            'kategori' => ['nullable', 'string', 'max:100'],
-            'tahun' => ['nullable', 'integer', 'min:2020', 'max:2100'],
-        ]);
-
-        $submission = Submission::create([
-            ...$data,
-            'user_id' => $request->user()->id,
-            'tahun' => $data['tahun'] ?? now()->year,
-            'status' => Submission::STATUS_DRAFT,
-        ]);
-
-        $this->catatStatus($submission, null, Submission::STATUS_DRAFT, $request->user()->id, 'Draft dibuat');
+        $submission = $this->workflow->buatDraft($request->user(), $request->validated());
 
         return response()->json([
             'id' => $submission->id,
@@ -98,7 +92,8 @@ class SubmissionController extends Controller
         $submission->load([
             'parameters.indicator',
             'parameters.tier',
-            'evidences',
+            'parameters.evidences',
+            'evidences.indicator',
             'decisions.indicator',
         ]);
 
@@ -142,19 +137,12 @@ class SubmissionController extends Controller
         ]);
     }
 
-    public function update(Request $request, Submission $submission): JsonResponse
+    public function update(UpdateSubmissionRequest $request, Submission $submission): JsonResponse
     {
         $this->milikSendiri($request, $submission);
         $this->harusBisaDiubah($submission);
 
-        $data = $request->validate([
-            'judul' => ['sometimes', 'string', 'min:3', 'max:255'],
-            'deskripsi' => ['nullable', 'string', 'max:5000'],
-            'opd' => ['sometimes', 'string', 'max:255'],
-            'kategori' => ['nullable', 'string', 'max:100'],
-        ]);
-
-        $submission->update($data);
+        $submission = $this->workflow->perbaruiInfoDasar($submission, $request->validated());
 
         return response()->json(['id' => $submission->id, 'status' => $submission->status]);
     }
@@ -163,18 +151,11 @@ class SubmissionController extends Controller
     {
         $this->milikSendiri($request, $submission);
 
-        abort_unless(
-            $submission->status === Submission::STATUS_DRAFT,
-            409,
-            'Hanya pengajuan berstatus draft yang dapat dihapus.'
-        );
-
-        DB::transaction(function () use ($submission) {
-            foreach ($submission->evidences as $evidence) {
-                EvidenceStorage::hapus($evidence->path);
-            }
-            $submission->delete();
-        });
+        try {
+            $this->workflow->hapusDraft($submission);
+        } catch (StatusTidakSesuai $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
 
         return response()->json(null, 204);
     }
@@ -229,19 +210,7 @@ class SubmissionController extends Controller
         ]);
 
         $indikator = Indicator::where('kode', $indicator)->firstOrFail();
-        abort_unless($indikator->dalam_scope, 422, 'Indikator ini di luar cakupan sistem.');
-
-        $tier = IndicatorTier::where('id', $data['tier_id'])
-            ->where('indicator_id', $indikator->id)
-            ->where('tahun', $submission->tahun)
-            ->first();
-
-        abort_if($tier === null, 422, 'Tingkat yang dipilih tidak sesuai indikator/tahun pengajuan.');
-
-        $param = SubmissionParameter::updateOrCreate(
-            ['submission_id' => $submission->id, 'indicator_id' => $indikator->id],
-            ['tier_id' => $tier->id, 'bintang_diklaim' => $tier->bintang],
-        );
+        $param = $this->workflow->simpanParameter($submission, $indikator, (int) $data['tier_id']);
 
         return response()->json([
             'indicator_kode' => $indikator->kode,
@@ -250,55 +219,41 @@ class SubmissionController extends Controller
         ]);
     }
 
+    public function hapusParameter(Request $request, Submission $submission, int $indicator): JsonResponse
+    {
+        $this->milikSendiri($request, $submission);
+        $this->harusBisaDiubah($submission);
+
+        $indikator = Indicator::where('kode', $indicator)->firstOrFail();
+        $this->workflow->hapusParameter($submission, $indikator);
+
+        return response()->json(null, 204);
+    }
+
     public function submit(Request $request, Submission $submission): JsonResponse
     {
         $this->milikSendiri($request, $submission);
         $this->harusBisaDiubah($submission);
 
-        $kurang = [];
+        $hasil = $this->workflow->ajukan($submission, $request->user());
 
-        if (! $submission->judul || ! $submission->opd) {
-            $kurang[] = ['jenis' => 'info_dasar', 'pesan' => 'Judul dan OPD wajib diisi.'];
-        }
-
-        $wajibKode = Indicator::dalamScope()->where('wajib', true)->pluck('kode', 'id');
-        $terisi = SubmissionParameter::where('submission_id', $submission->id)->pluck('bintang_diklaim', 'indicator_id');
-
-        foreach ($wajibKode as $id => $kode) {
-            if (! $terisi->has($id)) {
-                $kurang[] = ['jenis' => 'wajib_kosong', 'pesan' => "Indikator wajib #{$kode} belum dipilih tingkatnya."];
+        if (! $hasil['ok']) {
+            if ($hasil['sudah_terkirim']) {
+                return response()->json([
+                    'message' => 'Pengajuan sudah dikirim sebelumnya.',
+                ], 409);
             }
-        }
 
-        $tanpaBukti = SubmissionParameter::where('submission_id', $submission->id)
-            ->withCount('evidences')
-            ->with('indicator')
-            ->get()
-            ->filter(fn ($p) => $p->evidences_count === 0);
-
-        foreach ($tanpaBukti as $p) {
-            $kode = $p->indicator?->kode;
-            $kurang[] = ['jenis' => 'tanpa_bukti', 'pesan' => "Indikator #{$kode} belum punya berkas bukti."];
-        }
-
-        if ($kurang !== []) {
             return response()->json([
                 'message' => 'Pengajuan belum lengkap.',
-                'kurang' => $kurang,
+                'kurang' => $hasil['kurang'],
             ], 422);
         }
 
-        DB::transaction(function () use ($submission, $request) {
-            $lama = $submission->status;
-            $submission->update([
-                'status' => Submission::STATUS_DIAJUKAN,
-                'submitted_at' => now(),
-                'catatan_revisi' => null,
-            ]);
-            $this->catatStatus($submission, $lama, Submission::STATUS_DIAJUKAN, $request->user()->id, 'Pengajuan dikirim');
-        });
-
-        return response()->json(['id' => $submission->id, 'status' => $submission->status]);
+        return response()->json([
+            'id' => $hasil['submission']->id,
+            'status' => $hasil['submission']->status,
+        ]);
     }
 
     public function riwayat(Request $request, Submission $submission): JsonResponse
@@ -318,17 +273,5 @@ class SubmissionController extends Controller
             ]);
 
         return response()->json(['data' => $data]);
-    }
-
-    private function catatStatus(Submission $submission, ?string $lama, string $baru, ?int $oleh, ?string $catatan = null): void
-    {
-        SubmissionStatusHistory::create([
-            'submission_id' => $submission->id,
-            'status_lama' => $lama,
-            'status_baru' => $baru,
-            'oleh_user_id' => $oleh,
-            'catatan' => $catatan,
-            'created_at' => now(),
-        ]);
     }
 }

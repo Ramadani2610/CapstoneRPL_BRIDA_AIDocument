@@ -2,109 +2,200 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\StatusTidakSesuai;
+use App\Http\Requests\StoreSubmissionRequest;
+use App\Http\Requests\UpdateSubmissionRequest;
 use App\Models\Evidence;
 use App\Models\Indicator;
-use App\Models\IndicatorTier;
 use App\Models\Submission;
 use App\Models\SubmissionParameter;
 use App\Services\EvidenceStorage;
+use App\Services\EvidenceUploadService;
+use App\Services\PhysicalGateService;
+use App\Services\SubmissionWorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class InovatorController extends Controller
 {
+    public function __construct(private SubmissionWorkflowService $workflow) {}
+
     public function index(Request $request): View
     {
-        $submissions = Submission::where('user_id', $request->user()->id)
-            ->latest()
-            ->get();
+        $userId = $request->user()->id;
+
+        $counts = Submission::where('user_id', $userId)
+            ->selectRaw('status, count(*) as jumlah')
+            ->groupBy('status')
+            ->pluck('jumlah', 'status');
 
         $ringkasan = [
-            'draft' => $submissions->where('status', Submission::STATUS_DRAFT)->count(),
-            'proses' => $submissions->whereIn('status', [Submission::STATUS_DIAJUKAN, Submission::STATUS_DIPROSES])->count(),
-            'revisi' => $submissions->where('status', Submission::STATUS_DIREVISI)->count(),
-            'selesai' => $submissions->where('status', Submission::STATUS_DITERIMA)->count(),
+            'draft' => (int) ($counts[Submission::STATUS_DRAFT] ?? 0),
+            'proses' => (int) ($counts[Submission::STATUS_DIAJUKAN] ?? 0) + (int) ($counts[Submission::STATUS_DIPROSES] ?? 0),
+            'revisi' => (int) ($counts[Submission::STATUS_DIREVISI] ?? 0),
+            'selesai' => (int) ($counts[Submission::STATUS_DITERIMA] ?? 0),
+            'ditolak' => (int) ($counts[Submission::STATUS_DITOLAK] ?? 0),
         ];
 
-        return view('inovator.index', compact('submissions', 'ringkasan'));
+        $query = Submission::where('user_id', $userId)
+            ->withCount(['parameters', 'evidences'])
+            ->latest();
+
+        if ($request->filled('status')) {
+            $status = (string) $request->query('status');
+            if ($status === 'proses') {
+                $query->whereIn('status', [Submission::STATUS_DIAJUKAN, Submission::STATUS_DIPROSES]);
+            } elseif (in_array($status, [
+                Submission::STATUS_DRAFT,
+                Submission::STATUS_DIAJUKAN,
+                Submission::STATUS_DIPROSES,
+                Submission::STATUS_DIREVISI,
+                Submission::STATUS_DITERIMA,
+                Submission::STATUS_DITOLAK,
+            ], true)) {
+                $query->where('status', $status);
+            }
+        }
+
+        if ($request->filled('q')) {
+            $q = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower(trim((string) $request->query('q'))));
+            $like = "%{$q}%";
+            $query->where(fn ($w) => $w->whereRaw('LOWER(judul) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(opd) LIKE ?', [$like]));
+        }
+
+        $submissions = $query->paginate(10)->withQueryString();
+        $totalIndikator = Indicator::dalamScope()->count();
+        $revisiPertama = Submission::where('user_id', $userId)
+            ->where('status', Submission::STATUS_DIREVISI)
+            ->latest('updated_at')
+            ->first();
+
+        return view('inovator.dashboard', compact('submissions', 'ringkasan', 'totalIndikator', 'revisiPertama'));
+    }
+
+    public function riwayat(Request $request): View
+    {
+        $submissions = Submission::where('user_id', $request->user()->id)
+            ->with(['statusHistories.oleh'])
+            ->latest()
+            ->paginate(15)
+            ->withQueryString();
+
+        $diminta = (int) $request->query('submission', 0);
+        $selectedId = ($diminta > 0 && $submissions->getCollection()->contains('id', $diminta))
+            ? $diminta
+            : (int) ($submissions->first()?->id ?? 0);
+
+        return view('inovator.riwayat', compact('submissions', 'selectedId'));
     }
 
     public function create(): View
     {
-        return view('inovator.create');
+        return view('inovator.pengajuan-baru');
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StoreSubmissionRequest $request): RedirectResponse
     {
-        $data = $request->validate([
-            'judul' => ['required', 'string', 'min:3', 'max:255'],
-            'deskripsi' => ['nullable', 'string', 'max:5000'],
-            'opd' => ['required', 'string', 'max:255'],
-            'kategori' => ['nullable', 'string', 'max:100'],
-            'tahun' => ['nullable', 'integer', 'min:2020', 'max:2100'],
-        ]);
-
-        $submission = Submission::create([
-            ...$data,
-            'user_id' => $request->user()->id,
-            'tahun' => $data['tahun'] ?? now()->year,
-            'status' => Submission::STATUS_DRAFT,
-        ]);
+        $submission = $this->workflow->buatDraft($request->user(), $request->validated());
 
         return redirect()
             ->route('inovator.show', $submission)
-            ->with('success', 'Draft pengajuan dibuat. Lengkapi parameter indikator dan bukti.');
+            ->with('success', 'Draft pengajuan dibuat. Lengkapi parameter indikator dan unggah berkas bukti.');
+    }
+
+    public function update(UpdateSubmissionRequest $request, Submission $submission): RedirectResponse
+    {
+        Gate::authorize('update', $submission);
+
+        $this->workflow->perbaruiInfoDasar($submission, $request->validated());
+
+        return redirect()
+            ->route('inovator.show', $submission)
+            ->with('success', 'Informasi dasar pengajuan berhasil diperbarui.');
     }
 
     public function show(Request $request, Submission $submission): View
     {
-        $this->milikSendiri($request, $submission);
+        Gate::authorize('view', $submission);
 
         $indikators = Indicator::dalamScope()
+            ->orderBy('urutan')
             ->orderBy('kode')
             ->with(['tiers' => fn ($q) => $q->where('tahun', $submission->tahun)->orderByDesc('bintang')])
             ->get();
 
         $dipilih = SubmissionParameter::where('submission_id', $submission->id)->get()->keyBy('indicator_id');
-
         $evidences = $submission->evidences()->orderBy('indicator_id')->get()->groupBy('indicator_id');
+        $keputusan = $submission->decisions()->with('pemutus:id,name')->get()->keyBy('indicator_id');
+        $kurangSubmit = $submission->bolehDiubah()
+            ? $this->workflow->periksaKelengkapanSubmit($submission)
+            : [];
+        $jumlahKataRancangBangun = PhysicalGateService::hitungKata((string) $submission->deskripsi);
 
-        return view('inovator.show', compact('submission', 'indikators', 'dipilih', 'evidences'));
+        return view('inovator.show', compact(
+            'submission',
+            'indikators',
+            'dipilih',
+            'evidences',
+            'keputusan',
+            'kurangSubmit',
+            'jumlahKataRancangBangun',
+        ));
     }
 
     public function simpanParameter(Request $request, Submission $submission): RedirectResponse
     {
-        $this->milikSendiri($request, $submission);
-        $this->harusBisaDiubah($submission);
+        Gate::authorize('update', $submission);
 
         $data = $request->validate([
             'indicator_id' => ['required', 'integer', 'exists:indicators,id'],
             'tier_id' => ['required', 'integer', 'exists:indicator_tiers,id'],
         ]);
 
-        $tier = IndicatorTier::where('id', $data['tier_id'])
-            ->where('indicator_id', $data['indicator_id'])
-            ->where('tahun', $submission->tahun)
-            ->first();
+        $indikator = Indicator::findOrFail($data['indicator_id']);
 
-        if ($tier === null) {
-            return back()->with('error', 'Tingkat yang dipilih tidak sesuai indikator atau tahun pengajuan.');
+        try {
+            $this->workflow->simpanParameter($submission, $indikator, (int) $data['tier_id']);
+        } catch (ValidationException $e) {
+            $pesan = collect($e->errors())->flatten()->first() ?? 'Parameter tidak valid.';
+
+            return redirect()
+                ->to(route('inovator.show', $submission).'#indikator-'.$indikator->kode)
+                ->with('error', $pesan);
         }
 
-        SubmissionParameter::updateOrCreate(
-            ['submission_id' => $submission->id, 'indicator_id' => $data['indicator_id']],
-            ['tier_id' => $tier->id, 'bintang_diklaim' => $tier->bintang],
-        );
-
-        return back()->with('success', 'Parameter indikator tersimpan.');
+        return redirect()
+            ->to(route('inovator.show', $submission).'#indikator-'.$indikator->kode)
+            ->with('success', "Parameter indikator #{$indikator->kode} tersimpan.");
     }
 
-    public function uploadEvidence(Request $request, Submission $submission): RedirectResponse
+    public function hapusParameter(Request $request, Submission $submission, Indicator $indicator): RedirectResponse
     {
-        $this->milikSendiri($request, $submission);
-        $this->harusBisaDiubah($submission);
+        Gate::authorize('update', $submission);
+
+        try {
+            $this->workflow->hapusParameter($submission, $indicator);
+        } catch (ValidationException $e) {
+            $pesan = collect($e->errors())->flatten()->first() ?? 'Indikator tidak dapat dibatalkan.';
+
+            return redirect()
+                ->to(route('inovator.show', $submission).'#indikator-'.$indicator->kode)
+                ->with('error', $pesan);
+        }
+
+        return redirect()
+            ->to(route('inovator.show', $submission).'#indikator-'.$indicator->kode)
+            ->with('success', "Pilihan indikator opsional #{$indicator->kode} dibatalkan.");
+    }
+
+    public function uploadEvidence(Request $request, Submission $submission, EvidenceUploadService $uploader): RedirectResponse
+    {
+        Gate::authorize('update', $submission);
 
         $data = $request->validate([
             'indicator_id' => ['required', 'integer', 'exists:indicators,id'],
@@ -112,73 +203,89 @@ class InovatorController extends Controller
             'tahun_dokumen' => ['nullable', 'integer', 'min:2000', 'max:2100'],
         ]);
 
-        $file = $data['file'];
+        $indikator = Indicator::findOrFail($data['indicator_id']);
 
-        $path = EvidenceStorage::simpan($file, $submission->id);
+        $uploader->simpan(
+            $submission,
+            $indikator,
+            $request->file('file'),
+            isset($data['tahun_dokumen']) ? (int) $data['tahun_dokumen'] : null,
+            wajibPilihTier: false,
+        );
 
-        $submission->evidences()->create([
-            'indicator_id' => $data['indicator_id'],
-            'nama_asli' => $file->getClientOriginalName(),
-            'path' => $path,
-            'tipe_file' => strtolower($file->getClientOriginalExtension()),
-            'mime' => $file->getClientMimeType(),
-            'ukuran' => $file->getSize(),
-            'tahun_dokumen' => $data['tahun_dokumen'] ?? null,
-            'status_ocr' => 'belum',
-            'uploaded_at' => now(),
-        ]);
+        return redirect()
+            ->to(route('inovator.show', $submission).'#indikator-'.$indikator->kode)
+            ->with('success', "Berkas bukti indikator #{$indikator->kode} berhasil diunggah.");
+    }
 
-        return back()->with('success', 'Berkas bukti diunggah.');
+    public function fileEvidence(Request $request, Evidence $evidence): StreamedResponse
+    {
+        Gate::authorize('view', $evidence->submission);
+        abort_unless(EvidenceStorage::ada($evidence->path), 404, 'Berkas tidak ditemukan di penyimpanan.');
+
+        return EvidenceStorage::kirim($evidence->path, $evidence->nama_asli, $evidence->mime);
     }
 
     public function hapusEvidence(Request $request, Evidence $evidence): RedirectResponse
     {
         $submission = $evidence->submission;
+        Gate::authorize('update', $submission);
 
-        $this->milikSendiri($request, $submission);
-        $this->harusBisaDiubah($submission);
-
-        EvidenceStorage::hapus($evidence->path);
+        $kode = $evidence->indicator?->kode;
+        $path = $evidence->path;
         $evidence->delete();
+        EvidenceStorage::hapus($path);
 
-        return back()->with('success', 'Berkas bukti dihapus.');
+        $tujuan = route('inovator.show', $submission).($kode ? '#indikator-'.$kode : '');
+
+        return redirect()->to($tujuan)->with('success', 'Berkas bukti dihapus.');
     }
 
     public function submit(Request $request, Submission $submission): RedirectResponse
     {
-        $this->milikSendiri($request, $submission);
-        $this->harusBisaDiubah($submission);
+        Gate::authorize('view', $submission);
 
-        if ($submission->parameters()->count() === 0) {
-            return back()->with('error', 'Pilih minimal satu parameter indikator sebelum mengirim.');
+        $hasil = $this->workflow->ajukan($submission, $request->user());
+
+        if ($hasil['sudah_terkirim']) {
+            return redirect()->route('inovator.submit.sukses', $submission);
         }
 
-        DB::transaction(function () use ($submission, $request) {
-            $lama = $submission->status;
+        if (! $hasil['ok']) {
+            $ringkas = collect($hasil['kurang'])->pluck('pesan')->take(4)->implode(' • ');
 
-            $submission->update([
-                'status' => Submission::STATUS_DIAJUKAN,
-                'submitted_at' => now(),
-            ]);
+            return redirect()
+                ->route('inovator.show', $submission)
+                ->with('error', 'Pengajuan belum lengkap: '.$ringkas)
+                ->with('submit_kurang', $hasil['kurang']);
+        }
 
-            $submission->statusHistories()->create([
-                'status_lama' => $lama,
-                'status_baru' => Submission::STATUS_DIAJUKAN,
-                'oleh_user_id' => $request->user()->id,
-                'catatan' => 'Pengajuan dikirim',
-            ]);
-        });
-
-        return redirect()->route('inovator.index')->with('success', 'Pengajuan terkirim dan menunggu verifikasi.');
+        return redirect()
+            ->route('inovator.submit.sukses', $submission)
+            ->with('success', "Pengajuan {$submission->kode} ({$submission->judul}) terkirim dan menunggu verifikasi.");
     }
 
-    private function milikSendiri(Request $request, Submission $submission): void
+    public function submitSukses(Request $request, Submission $submission): View|RedirectResponse
     {
-        abort_unless($submission->user_id === $request->user()->id, 404);
+        Gate::authorize('view', $submission);
+
+        if ($submission->bolehDiubah()) {
+            return redirect()->route('inovator.show', $submission);
+        }
+
+        return view('inovator.submit-sukses', compact('submission'));
     }
 
-    private function harusBisaDiubah(Submission $submission): void
+    public function destroy(Request $request, Submission $submission): RedirectResponse
     {
-        abort_unless($submission->bolehDiubah(), 403, 'Pengajuan sudah dikirim dan tidak dapat diubah.');
+        Gate::authorize('view', $submission);
+
+        try {
+            $this->workflow->hapusDraft($submission);
+        } catch (StatusTidakSesuai $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('inovator.dashboard')->with('success', 'Draft pengajuan berhasil dihapus.');
     }
 }
