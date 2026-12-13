@@ -58,8 +58,11 @@ Route::middleware([EnsureFrontendRequestsAreStateful::class, 'auth:sanctum'])->g
         // {indicator} is the indicator KODE (21..44), not the id
         Route::get('/submissions/{submission}/parameters', [SubmissionController::class, 'parameters'])->name('submissions.parameters');
         Route::put('/submissions/{submission}/parameters/{indicator}', [SubmissionController::class, 'simpanParameter'])->name('submissions.parameters.simpan');
+        Route::delete('/submissions/{submission}/parameters/{indicator}', [SubmissionController::class, 'hapusParameter'])->name('submissions.parameters.hapus');
 
-        Route::post('/submissions/{submission}/evidences', [EvidenceController::class, 'store'])->name('evidences.store');
+        Route::post('/submissions/{submission}/evidences', [EvidenceController::class, 'store'])
+            ->middleware('throttle:30,1')
+            ->name('evidences.store');
         Route::delete('/evidences/{evidence}', [EvidenceController::class, 'destroy'])->name('evidences.destroy');
 
         Route::post('/submissions/{submission}/submit', [SubmissionController::class, 'submit'])->name('submissions.submit');
@@ -72,15 +75,20 @@ Route::middleware([EnsureFrontendRequestsAreStateful::class, 'auth:sanctum'])->g
         Route::get('/queue', [QueueController::class, 'index'])->name('queue.index');
         Route::get('/queue/{submission}', [QueueController::class, 'show'])->name('queue.show');
 
-        Route::post('/submissions/{submission}/run-ai', [AssessmentController::class, 'run'])->name('assessments.run');
+        Route::post('/submissions/{submission}/run-ai', [AssessmentController::class, 'run'])
+            ->middleware('throttle:15,1')
+            ->name('assessments.run');
         Route::get('/submissions/{submission}/assessments', [AssessmentController::class, 'index'])->name('assessments.index');
 
         Route::post('/submissions/{submission}/decisions', [DecisionController::class, 'store'])->name('decisions.store');
         Route::get('/submissions/{submission}/decisions', [DecisionController::class, 'index'])->name('decisions.index');
         Route::post('/submissions/{submission}/request-revision', [DecisionController::class, 'mintaRevisi'])->name('decisions.revisi');
+        Route::post('/submissions/{submission}/reject', [DecisionController::class, 'tolak'])->name('decisions.tolak');
 
         Route::get('/failed-jobs', [QueueController::class, 'failedJobs'])->name('queue.failed');
-        Route::post('/failed-jobs/{id}/retry', [QueueController::class, 'retry'])->name('queue.failed.retry');
+        Route::post('/failed-jobs/{id}/retry', [QueueController::class, 'retry'])
+            ->middleware('throttle:15,1')
+            ->name('queue.failed.retry');
 
         Route::get('/audit', [AuditFeedController::class, 'index'])->name('audit.feed');
     });
@@ -107,6 +115,7 @@ Route::middleware([EnsureFrontendRequestsAreStateful::class, 'auth:sanctum'])->g
         Route::get('/users/{user}', [AdminUserController::class, 'show'])->name('users.show');
         Route::put('/users/{user}', [AdminUserController::class, 'update'])->name('users.update');
         Route::patch('/users/{user}/status', [AdminUserController::class, 'ubahStatus'])->name('users.status');
+        Route::post('/users/{user}/reset-password', [AdminUserController::class, 'resetPassword'])->name('users.reset-password');
         Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('users.destroy');
 
         Route::get('/submissions', [SubmissionAdminController::class, 'index'])->name('submissions.index');
