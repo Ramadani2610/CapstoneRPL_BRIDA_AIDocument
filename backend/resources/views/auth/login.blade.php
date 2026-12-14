@@ -78,63 +78,8 @@
                     </div>
                 @endif
 
-                <form method="POST" action="{{ route('login.attempt') }}" class="space-y-6">
+                <form method="POST" action="{{ route('login.attempt') }}" class="space-y-5">
                     @csrf
-                    <input type="hidden" name="role" id="role-input" value="{{ old('role', '') }}">
-
-                    <fieldset>
-                        <legend class="mb-3 block text-sm font-medium text-gray-700">
-                            Pilih peran Anda (opsional) atau langsung masuk menggunakan akun terdaftar.
-                        </legend>
-
-                        <div class="grid grid-cols-3 gap-2 sm:gap-3" role="group" aria-label="Pilihan peran">
-                            @php $oldRole = old('role', ''); @endphp
-                            <button
-                                type="button"
-                                data-role="inovator"
-                                aria-pressed="{{ $oldRole === 'inovator' ? 'true' : 'false' }}"
-                                class="role-option flex cursor-pointer flex-col items-center justify-center rounded-xl border px-2 py-3 transition-all {{ $oldRole === 'inovator' ? 'border-[#7a161a] bg-[#7a161a]/10 font-semibold text-[#7a161a] shadow-sm' : 'border-gray-200 bg-white text-gray-500 hover:border-[#7a161a]/60 hover:text-[#7a161a]' }}"
-                            >
-                                <svg class="mb-1.5 h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                                    <path d="M9.5 14.5a5 5 0 1 1 5-5c0 1.8-.9 3.1-2.2 4.1-.8.6-1.3 1.3-1.3 2.4h-3c0-1.1-.5-1.8-1.3-2.4A4.9 4.9 0 0 1 9.5 14.5Z"/>
-                                    <path d="M8.5 19h5M9 22h4M12 2v1M4.9 4.9 6 6M2 12h1M19.1 4.9 18 6M21 12h-1"/>
-                                </svg>
-                                <span class="text-xs">Inovator</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                data-role="verifikator"
-                                aria-pressed="{{ $oldRole === 'verifikator' ? 'true' : 'false' }}"
-                                class="role-option flex cursor-pointer flex-col items-center justify-center rounded-xl border px-2 py-3 transition-all {{ $oldRole === 'verifikator' ? 'border-[#7a161a] bg-[#7a161a]/10 font-semibold text-[#7a161a] shadow-sm' : 'border-gray-200 bg-white text-gray-500 hover:border-[#7a161a]/60 hover:text-[#7a161a]' }}"
-                            >
-                                <svg class="mb-1.5 h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                                    <path d="M9 11.5 11 13l4-4"/>
-                                    <path d="M20 12a8 8 0 1 1-3.1-6.3"/>
-                                    <path d="M20 4v5h-5"/>
-                                </svg>
-                                <span class="text-xs">Verifikator</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                data-role="admin"
-                                aria-pressed="{{ $oldRole === 'admin' ? 'true' : 'false' }}"
-                                class="role-option flex cursor-pointer flex-col items-center justify-center rounded-xl border px-2 py-3 transition-all {{ $oldRole === 'admin' ? 'border-[#7a161a] bg-[#7a161a]/10 font-semibold text-[#7a161a] shadow-sm' : 'border-gray-200 bg-white text-gray-500 hover:border-[#7a161a]/60 hover:text-[#7a161a]' }}"
-                            >
-                                <svg class="mb-1.5 h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                                    <circle cx="12" cy="8" r="3"/>
-                                    <path d="M5 20a7 7 0 0 1 14 0M19 11a3 3 0 1 1 0 6"/>
-                                    <path d="M21 20a5 5 0 0 0-3.2-4.7"/>
-                                </svg>
-                                <span class="text-xs">Admin</span>
-                            </button>
-                        </div>
-
-                        <p id="role-description" class="mt-3 min-h-8 text-xs text-gray-500">
-                            Peran akan otomatis terdeteksi sesuai akun Anda jika tidak dipilih.
-                        </p>
-                    </fieldset>
 
                     <div>
                         <label for="email" class="mb-1.5 block text-sm font-medium text-gray-700">Email atau Username</label>
@@ -217,42 +162,15 @@
     </main>
 
     <script>
-        const roleDescriptions = {
-            inovator: 'Unggah dan ajukan dokumen bukti inovasi daerah Anda.',
-            verifikator: 'Tinjau dokumen bukti dengan bantuan rekomendasi AI dan tetapkan keputusan akhir.',
-            admin: 'Kelola pengguna, indikator, dan pantau seluruh proses verifikasi.',
-        };
-
-        const roleInput = document.getElementById('role-input');
-
-        function activateRoleButton(button) {
-            document.querySelectorAll('.role-option').forEach((option) => {
-                option.classList.remove('border-[#7a161a]', 'bg-[#7a161a]/10', 'font-semibold', 'text-[#7a161a]', 'shadow-sm');
-                option.classList.add('border-gray-200', 'bg-white', 'text-gray-500');
-                option.setAttribute('aria-pressed', 'false');
-            });
-
-            button.classList.remove('border-gray-200', 'bg-white', 'text-gray-500');
-            button.classList.add('border-[#7a161a]', 'bg-[#7a161a]/10', 'font-semibold', 'text-[#7a161a]', 'shadow-sm');
-            button.setAttribute('aria-pressed', 'true');
-            document.getElementById('role-description').textContent = roleDescriptions[button.dataset.role];
-            if (roleInput) {
-                roleInput.value = button.dataset.role;
+        // Jika browser memulihkan halaman login dari BFCache (tombol Back/Forward),
+        // muat ulang agar token CSRF selalu segar dan tidak memicu 419 Page Expired.
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted) {
+                window.location.reload();
             }
-        }
-
-        if (roleInput && roleInput.value) {
-            const initialButton = document.querySelector(`.role-option[data-role="${roleInput.value}"]`);
-            if (initialButton) {
-                activateRoleButton(initialButton);
-            }
-        }
-
-        document.querySelectorAll('.role-option').forEach((button) => {
-            button.addEventListener('click', () => activateRoleButton(button));
         });
 
-        document.getElementById('toggle-password').addEventListener('click', () => {
+        document.getElementById('toggle-password')?.addEventListener('click', () => {
             const password = document.getElementById('password');
             const visible = password.type === 'text';
             password.type = visible ? 'password' : 'text';

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -124,5 +125,33 @@ class LoginWebTest extends TestCase
         $this->actingAs($user)->post('/logout')->assertRedirect(route('login'));
 
         $this->assertGuest();
+    }
+
+    #[Test]
+    public function halaman_login_mengirim_header_no_store_dan_tidak_menampilkan_opsi_role(): void
+    {
+        $response = $this->get(route('login'));
+
+        $response->assertOk()
+            ->assertDontSee('name="role"', false)
+            ->assertDontSee('role-option', false);
+
+        $cacheControl = strtolower((string) $response->headers->get('Cache-Control'));
+        $this->assertStringContainsString('no-store', $cacheControl);
+    }
+
+    #[Test]
+    public function token_csrf_kedaluwarsa_di_login_redirect_halus_bukan_halaman_419(): void
+    {
+        $this->user(User::ROLE_ADMIN);
+
+        $this->withMiddleware(ValidateCsrfToken::class)
+            ->post('/login', [
+                '_token' => 'token-basi-tidak-valid',
+                'email' => 'admin@uji.test',
+                'password' => 'rahasia123',
+            ])
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors('email');
     }
 }

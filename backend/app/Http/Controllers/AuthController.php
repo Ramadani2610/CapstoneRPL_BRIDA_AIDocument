@@ -6,9 +6,9 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\View\View;
 
 /**
  * Authentication — both entry points of the app.
@@ -19,9 +19,9 @@ use Illuminate\View\View;
 class AuthController extends Controller
 {
     /**
-     * GET /login — show the login page.
+     * GET /login — show the login page (no-store agar token CSRF tidak pernah basi di cache browser).
      */
-    public function create(): View|RedirectResponse
+    public function create(): Response|RedirectResponse
     {
         if (Auth::check()) {
             $user = Auth::user();
@@ -30,7 +30,7 @@ class AuthController extends Controller
                 request()->session()->invalidate();
                 request()->session()->regenerateToken();
 
-                return view('auth.login');
+                return $this->loginPageResponse();
             }
 
             return redirect()->route(
@@ -38,7 +38,7 @@ class AuthController extends Controller
             );
         }
 
-        return view('auth.login');
+        return $this->loginPageResponse();
     }
 
     /**
@@ -49,7 +49,6 @@ class AuthController extends Controller
         $validated = $request->validate([
             'email' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string'],
-            'role' => ['nullable', 'in:inovator,verifikator,admin'],
         ], [
             'email.required' => 'Email atau username wajib diisi.',
             'password.required' => 'Kata sandi wajib diisi.',
@@ -57,27 +56,21 @@ class AuthController extends Controller
 
         $identifier = trim($validated['email']);
 
-        // Cari berdasarkan email atau username. Role opsional: bila diisi
-        // dipakai sebagai filter, bila kosong di-infer dari database (alur React).
-        $query = User::query()
+        // Cari berdasarkan email atau username; peran dideteksi otomatis dari akun di database.
+        $user = User::query()
             ->where(function ($query) use ($identifier) {
                 $query->where('email', $identifier)
                     ->orWhere('username', $identifier);
             })
-            ->where('aktif', true);
-
-        if (! empty($validated['role'])) {
-            $query->where('role', $validated['role']);
-        }
-
-        $user = $query->first();
+            ->where('aktif', true)
+            ->first();
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
             return back()
                 ->withErrors([
-                    'email' => 'Email/username, kata sandi, atau peran tidak sesuai.',
+                    'email' => 'Email/username atau kata sandi tidak sesuai.',
                 ])
-                ->withInput($request->only('email', 'role'));
+                ->withInput($request->only('email'));
         }
 
         Auth::login($user, $request->boolean('remember'));
@@ -180,6 +173,14 @@ class AuthController extends Controller
             'instansi' => $user->instansi,
             'aktif' => $user->aktif,
         ]);
+    }
+
+    private function loginPageResponse(): Response
+    {
+        return response()
+            ->view('auth.login')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->header('Pragma', 'no-cache');
     }
 
     /**

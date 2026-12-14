@@ -158,11 +158,11 @@ class BladeFlowsAuditTest extends TestCase
     }
 
     #[Test]
-    public function halaman_login_mendukung_input_username_dan_role_hidden(): void
+    public function halaman_login_mendukung_input_username_tanpa_pilihan_role_manual(): void
     {
         $this->get(route('login'))
             ->assertOk()
-            ->assertSee('name="role"', false)
+            ->assertDontSee('name="role"', false)
             ->assertSee('type="text"', false);
 
         $user = $this->user(User::ROLE_INOVATOR, ['username' => 'siti_kominfo']);
@@ -170,7 +170,6 @@ class BladeFlowsAuditTest extends TestCase
         $this->post(route('login.attempt'), [
             'email' => 'siti_kominfo',
             'password' => 'rahasia123',
-            'role' => User::ROLE_INOVATOR,
         ])->assertRedirect(route('inovator.index'));
 
         $this->assertAuthenticatedAs($user);

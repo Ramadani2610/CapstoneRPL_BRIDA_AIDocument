@@ -7,6 +7,9 @@ use App\Http\Middleware\PastikanRole;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -30,5 +33,29 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [CatatAudit::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // Tangani 419 Page Expired (token CSRF basi/kedaluwarsa) dengan redirect halus
+        // alih-alih menampilkan halaman error 419 mentah saat pengguna mencoba login atau submit form.
+        $exceptions->respond(function (Response $response, Throwable $e, Request $request): Response {
+            if ($response->getStatusCode() !== 419 || $request->expectsJson()) {
+                return $response;
+            }
+
+            if ($request->hasSession()) {
+                $request->session()->regenerateToken();
+            }
+
+            if ($request->is('login') || $request->routeIs('login.attempt')) {
+                return redirect()
+                    ->route('login')
+                    ->withInput($request->except('password', '_token'))
+                    ->withErrors([
+                        'email' => 'Sesi halaman login telah kedaluwarsa. Silakan coba masuk kembali.',
+                    ]);
+            }
+
+            return redirect()
+                ->back()
+                ->withInput($request->except('password', 'password_confirmation', 'current_password', '_token'))
+                ->with('error', 'Sesi halaman telah kedaluwarsa. Silakan ulangi aksi Anda.');
+        });
     })->create();
